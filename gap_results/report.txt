@@ -1,0 +1,22 @@
+Empirical study of the MSR LP integrality gap
+==================================================
+
+Random study: 216 instances, n in {8,10,12}, k in {2,3}, four instance types.
+
+Ratios (smaller is better, except dual_slack which is 1 if algo dual = LP):
+  metric              min   median     mean      max
+  int_gap           1.000    1.062    1.119    2.232
+  approx            1.000    1.063    1.127    2.154
+  vs_lp             1.000    1.150    1.283    4.239
+  dual_slack        1.000    1.002    1.011    1.096
+
+Adversarial search: best IntGap = 1.8095
+  (theoretical worst case from algorithm: 3+eps = 3.1)
+
+Take-aways:
+ * If max int_gap << 3+eps, the LP is empirically much
+   tighter than the algorithm's worst-case bound.
+ * If max approx > median int_gap, the rounding (not
+   the LP) is the bottleneck on hard instances.
+ * dual_slack = 1 means the algorithm's primal-dual phase
+   actually finds an LP-optimal dual on these inputs.

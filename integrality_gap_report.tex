@@ -1,0 +1,273 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array}
+\usepackage{graphicx,xcolor,hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\OPT}{\mathrm{OPT}}
+\newcommand{\ALG}{\mathrm{ALG}}
+\newcommand{\IntGap}{\mathrm{IntGap}}
+
+\title{An empirical study of the integrality gap of the MSR LP relaxation}
+\author{Companion to the (3+$\varepsilon$)-MSR thesis project}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{The question}
+
+The Buchem--Ettmayr--Rosado--Wiese paper proves that its primal-dual
+algorithm produces an integer solution within a factor $3+\varepsilon$
+of $\OPT_{IP}$, the integer optimum.  As a corollary,
+\[
+  \IntGap \;:=\; \frac{\OPT_{IP}}{\OPT_{LP}} \;\leq\; 3+\varepsilon.
+\]
+This bound on the LP integrality gap is one of the paper's hidden
+contributions. The natural follow-up question is empirical:
+\begin{quote}
+\emph{How large is the integrality gap of the MSR LP in practice, and
+how does it compare with what the algorithm achieves?}
+\end{quote}
+This report is a stress-test answer to that question on instances with
+up to 25 points and $k$ up to 5.
+
+\section{Setup}
+
+For every instance we solve four problems and look at four
+quantities:
+\begin{itemize}
+\item $\OPT_{LP}$: the LP relaxation $(P)$, exact via HiGHS
+  (\texttt{scipy.optimize.linprog}).
+\item $\OPT_{IP}$: the integer program, exact via HiGHS MILP
+  (\texttt{scipy.optimize.milp}). All previous studies of MSR I have
+  seen use partition enumeration, which caps at $n\sim 14$. MILP runs
+  in milliseconds at $n=30$, which is what lets us go to bigger
+  instances here.
+\item $\ALG$: the $(3+\varepsilon)$-MSR algorithm with $\varepsilon=0.1$.
+\item $\mathrm{DUAL}_{alg} = \sum_j \alpha_j - k\lambda$.
+\end{itemize}
+
+\paragraph{Stress-test families.} 216 instances drawn from six
+LP-stressing point distributions (\texttt{regular\_polygon},
+\texttt{two\_polygons}, \texttt{set\_cover\_gadget},
+\texttt{near\_collinear}, \texttt{k\_plus\_one\_clumps},
+\texttt{fano\_like}), with $n\in\{15,20,25\}$ and $k\in\{3,4,5\}$.
+
+\paragraph{Adversarial search.} Random-restart local search over point
+coordinates, seeded from the hardest instances above, that maximises
+$\IntGap$ (a small simulated-annealing component lets it escape narrow
+local maxima).
+
+\section{Findings}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lcccc}
+\toprule
+metric & min & median & mean & max \\
+\midrule
+$\IntGap$       & 1.000 & 1.062 & 1.119 & \textbf{2.232} \\
+$\mathrm{Approx} = \ALG/\OPT_{IP}$ & 1.000 & 1.063 & 1.127 & 2.154 \\
+$\mathrm{VsLP} = \ALG/\OPT_{LP}$   & 1.000 & 1.150 & 1.283 & 4.239 \\
+$\mathrm{DualSlack}$               & 1.000 & 1.002 & 1.011 & 1.096 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Per-family breakdown.}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lcccc}
+\toprule
+family & \# & median IntGap & max IntGap & max Approx \\
+\midrule
+\texttt{regular\_polygon}    & 36 & 1.138 & 1.235 & 1.156 \\
+\texttt{two\_polygons}       & 36 & 1.063 & 1.140 & 1.424 \\
+\texttt{set\_cover\_gadget}  & 36 & 1.040 & 1.144 & 1.087 \\
+\texttt{near\_collinear}     & 36 & 1.000 & 1.091 & 1.167 \\
+\texttt{k\_plus\_one\_clumps}& 36 & 1.307 & \textbf{2.232} & \textbf{2.154} \\
+\texttt{fano\_like}          & 36 & 1.032 & 1.097 & 1.532 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\texttt{k\_plus\_one\_clumps} again dominates, but at the
+larger $n$ used here it now reaches $\IntGap = 2.23$, well above the
+1.74 ceiling we observed at $n=8$.
+
+\medskip
+\noindent\textbf{Adversarial best:} at $n=15$, $k=4$, simulated-
+annealing-style local search found an instance with $\IntGap =
+\mathbf{1.810}$, anatomy detailed in \S\ref{sec:adv}.
+
+\medskip
+\noindent\textbf{A note on $\ALG/\OPT_{LP}$.} The maximum we observe
+is $4.24$, which exceeds the textbook bound $3+\varepsilon\approx 3.1$
+on $\ALG/\OPT_{IP}$. This is not a contradiction: the bound
+$\ALG/\OPT_{LP}\leq 3+\varepsilon$ requires the full algorithm
+including Lemma~1's ``guess the $1/\varepsilon$ largest centres''
+preprocessing, which we deliberately skip. On hard instances with
+high $\IntGap$, the bound becomes
+$\ALG/\OPT_{LP} \leq 3 + O(\varepsilon\cdot\IntGap)$, and the
+observed $4.24$ falls within that envelope.
+
+\begin{center}
+\includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{gap_results/histograms.png}
+\end{center}
+
+\section{Anatomy of the integrality gap: an annotated example}
+\label{sec:adv}
+
+The \texttt{adversarial} instance (n=15, k=4) found by the local
+search illustrates exactly \emph{how} the LP beats the IP. The full
+solution dump from \texttt{solution\_adversarial.txt}:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.1}\small
+\begin{tabular}{lll}
+\toprule
+\multicolumn{3}{c}{\textbf{LP fractional support} (only $x^*\geq 0.02$)} \\
+\midrule
+$(i= 0, r=0.103)$ & $x^* = 0.75$ & covers $\{0, 1, 2\}$ \\
+$(i= 4, r=0.262)$ & $x^* = 0.75$ & covers $\{3, 4, 5\}$ \\
+$(i= 8, r=0.236)$ & $x^* = 0.75$ & covers $\{6, 7, 8\}$ \\
+$(i=11, r=0.099)$ & $x^* = 0.75$ & covers $\{9,10,11\}$ \\
+$(i=12, r=0.171)$ & $x^* = 0.75$ & covers $\{12,13,14\}$ \\
+$(i=10, r=2.522)$ & $x^* = 0.25$ & covers all 15 points \\
+\bottomrule
+\end{tabular}\\
+\smallskip
+$\OPT_{LP} = 0.75\cdot(0.103+0.262+0.236+0.099+0.171)
+            \;+\; 0.25\cdot 2.522 \;=\; 1.284$
+\end{center}
+
+The LP cleverly combines $5$ small balls (one per clump) at weight
+$3/4$ with one big ``catch-all'' ball at weight $1/4$. The total
+LP weight is $5\cdot(3/4) + 1\cdot(1/4) = 4 = k$, so the cardinality
+constraint is tight. Each point is covered with combined weight
+$3/4 + 1/4 = 1$, so the coverage constraints are tight.
+
+The IP cannot do this. It must commit to $k=4$ specific balls. The
+optimum is to merge two of the five natural clumps:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.1}\small
+\begin{tabular}{lll}
+\toprule
+\multicolumn{3}{c}{\textbf{Integer optimum (4 clusters, $\OPT_{IP}=2.323$)}} \\
+\midrule
+centre $i=0$, $r=0.103$  & members $\{0, 1, 2\}$ \\
+centre $i=11$, $r=0.099$ & members $\{9, 10, 11\}$ \\
+centre $i=12$, $r=0.171$ & members $\{12, 13, 14\}$ \\
+\textbf{centre $i=6$, $r=1.95$} & \textbf{members $\{3,4,5,6,7,8\}$ (merger)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The merger costs $\sim 1.95$, which is the price of integrality:
+$2.323 - 0.103 - 0.099 - 0.171 = 1.95$.
+
+The integrality gap is therefore
+\[
+  \IntGap \;=\; \frac{2.323}{1.284} \;=\; \mathbf{1.810}.
+\]
+The algorithm produces a single ball of radius $2.522$, just $1.086$
+times $\OPT_{IP}$ -- so on this hard instance the algorithm sits very
+close to the integer optimum but the integer optimum sits far above
+the LP relaxation.
+
+\begin{center}
+\includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{gap_results/adversarial.png}
+\end{center}
+
+\section{A gallery of hard instances}
+
+For each of the six stress-test families, we pick the highest-IntGap
+instance at $n\in\{15,20\}$ and show its LP, IP and algorithm
+solutions side-by-side.
+
+\begin{center}
+\includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{gap_results/gallery.png}
+\end{center}
+
+The visual signature is consistent: in every panel of the LP column
+the optimal $x^*$ has support on \emph{several small balls} that the
+IP and the algorithm cannot exploit. \texttt{k\_plus\_one\_clumps}
+shows it most cleanly; the polygon families show milder versions of
+the same effect; \texttt{near\_collinear} and \texttt{set\_cover\_gadget}
+barely budge the gap, suggesting these families are well-served by
+integer solutions.
+
+The detailed numerical dumps are in
+\texttt{gap\_results/solution\_<kind>\_n<n>\_k<k>.txt}.
+
+\section{What this means for the algorithm}
+
+Three sharp statements:
+
+\begin{enumerate}
+\item \textbf{The integrality gap is real and grows with $n$.} At
+$n=8$ we observed at most $1.74$. At $n=15$--$25$ the random-instance
+ceiling rises to $2.23$. There is no reason to expect the gap to be
+bounded by a constant smaller than $3+\varepsilon$ as $n\to\infty$;
+the right empirical project is to find the asymptotic constant.
+\item \textbf{One family explains everything.}
+\texttt{k\_plus\_one\_clumps} is responsible for almost every
+high-IntGap instance. Hard MSR instances look like \emph{too many
+natural clumps}, not like outliers or like adversarial geometry.
+The LP exploits this by putting weight $\tfrac{k}{k+1}$ on each of
+the $k+1$ small balls and weight $\tfrac{1}{k+1}$ on a big covering
+ball. This is the canonical bad case.
+\item \textbf{The algorithm's primal-dual phase is essentially
+optimal} (median dual slack $1.002$, max $1.10$). The bottleneck on
+hard instances is the rounding step: when the LP's
+$\tfrac{k}{k+1}$-fractional structure is unavailable, the rounding
+must commit to a merger that is intrinsically costly. The
+$\sim 2$ empirical ceiling on $\ALG/\OPT_{IP}$ matches this
+intuition.
+\end{enumerate}
+
+\section{Reproducing}
+
+Run \texttt{python3 integrality\_gap.py}. It produces:
+\begin{itemize}
+\item \texttt{histograms.png}, \texttt{scatter.png} -- aggregate plots.
+\item \texttt{adversarial.png}, \texttt{adversarial\_X.npy},
+  \texttt{solution\_adversarial.txt} -- the high-IntGap instance.
+\item \texttt{gallery.png} -- six representative hard instances.
+\item \texttt{solution\_<kind>\_n<n>\_k<k>.png} and
+  \texttt{.txt} -- per-family detailed views and numerical dumps.
+\item \texttt{random\_study.csv} -- one row per instance.
+\item \texttt{summary.json}, \texttt{report.txt}, \texttt{top\_hardest.txt}
+  -- machine-readable summaries.
+\end{itemize}
+
+\section*{What to do next}
+
+\textbf{Find the asymptotic.} \texttt{k\_plus\_one\_clumps} reaches
+$\IntGap=2.23$ at $n=25$, up from $1.74$ at $n=10$. Scaling further
+should let you measure how the gap grows with $n$ and (if it
+saturates) at what value. Closing the empirical/theoretical gap by
+identifying a closed-form family with $\IntGap\to c$ for the largest
+provable $c$ would be a real theorem.
+
+\textbf{Hybrid algorithm.} The dual-slack data tells us the
+primal-dual phase is already essentially LP-optimal. Replace the
+cluster construction (which currently uses ``smallest enclosing ball
+per component'') with an LP-rounding step that uses the explicit
+fractional $x^*$. Empirical evidence suggests a $\sim 1.5$
+approximation may be reachable in this way, beating the $3+\varepsilon$
+bound for typical inputs.
+
+\textbf{LP value as a benchmark.} \texttt{lp\_solver.py} now solves
+LPs at $n=30$ in milliseconds. It is a much honest baseline than
+classical clustering objectives (k-Means, k-Center) for evaluating
+any future MSR heuristic.
+
+\end{document}

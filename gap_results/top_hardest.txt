@@ -1,0 +1,4 @@
+Top hardest instances by IntGap
+  kind=k_plus_one_clumps    n=7 k=5 seed=1105  IntGap=2.2320  Approx=1.5184
+  kind=k_plus_one_clumps    n=7 k=5 seed=1159  IntGap=2.1491  Approx=1.8976
+  kind=k_plus_one_clumps    n=7 k=5 seed=1213  IntGap=1.9679  Approx=2.1542

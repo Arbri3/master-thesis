@@ -1,0 +1,6 @@
+dataset            n  k    MSR sum    baseline    iters
+----------------------------------------------------------------
+gaussian_blobs      30  3        3.825        6.372        8
+unequal_blobs       30  3        3.366        5.470       14
+two_lines           24  2        4.637        7.685        1
+rings               28  2        3.310        3.571        2

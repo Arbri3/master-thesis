@@ -1,0 +1,134 @@
+[
+  {
+    "dataset": "tiny_separated",
+    "n": 12,
+    "k": 3,
+    "algo_sum": 4.446946216462642,
+    "baseline": 4.080804055908784,
+    "reference": 3.0520405173301697,
+    "ref_label": "exact",
+    "ratio": 1.4570403607723703,
+    "iterations": 5
+  },
+  {
+    "dataset": "tiny_overlap",
+    "n": 12,
+    "k": 3,
+    "algo_sum": 1.4340388078902515,
+    "baseline": 3.252084134398989,
+    "reference": 1.434038758277893,
+    "ref_label": "exact",
+    "ratio": 1.0000000345962465,
+    "iterations": 2
+  },
+  {
+    "dataset": "tiny_two_overlap",
+    "n": 14,
+    "k": 2,
+    "algo_sum": 2.8221094721666704,
+    "baseline": 4.025116206409505,
+    "reference": 2.748917818069458,
+    "ref_label": "exact",
+    "ratio": 1.0266256246789562,
+    "iterations": 2
+  },
+  {
+    "dataset": "gaussian_blobs",
+    "n": 30,
+    "k": 3,
+    "algo_sum": 3.825362098895037,
+    "baseline": 6.372076880070299,
+    "reference": 3.825362098895037,
+    "ref_label": "upper",
+    "ratio": 1.0,
+    "iterations": 8
+  },
+  {
+    "dataset": "rings",
+    "n": 28,
+    "k": 2,
+    "algo_sum": 3.3099124102631583,
+    "baseline": 3.571406310647668,
+    "reference": 3.3099124102631583,
+    "ref_label": "upper",
+    "ratio": 1.0,
+    "iterations": 2
+  },
+  {
+    "dataset": "two_lines",
+    "n": 24,
+    "k": 2,
+    "algo_sum": 4.637434494622412,
+    "baseline": 7.6848683586189175,
+    "reference": 5.233845373907067,
+    "ref_label": "upper",
+    "ratio": 0.8860472870944918,
+    "iterations": 1
+  },
+  {
+    "dataset": "unequal_blobs",
+    "n": 30,
+    "k": 3,
+    "algo_sum": 3.3658873553528026,
+    "baseline": 5.4696929057171655,
+    "reference": 3.3658873553528026,
+    "ref_label": "upper",
+    "ratio": 1.0,
+    "iterations": 14
+  },
+  {
+    "dataset": "overlapping_blobs",
+    "n": 36,
+    "k": 3,
+    "algo_sum": 3.2867852118291854,
+    "baseline": 7.09024782834881,
+    "reference": 3.567352011902132,
+    "ref_label": "upper",
+    "ratio": 0.9213515237249192,
+    "iterations": 5
+  },
+  {
+    "dataset": "heavy_overlap",
+    "n": 36,
+    "k": 3,
+    "algo_sum": 3.7468664710428623,
+    "baseline": 7.958120203589064,
+    "reference": 4.012272887600632,
+    "ref_label": "upper",
+    "ratio": 0.9338513545830914,
+    "iterations": 9
+  },
+  {
+    "dataset": "chain_blobs",
+    "n": 32,
+    "k": 4,
+    "algo_sum": 5.344430287330508,
+    "baseline": 8.504217693899609,
+    "reference": 5.344430287330508,
+    "ref_label": "upper",
+    "ratio": 1.0,
+    "iterations": 4
+  },
+  {
+    "dataset": "mixed_scales",
+    "n": 34,
+    "k": 3,
+    "algo_sum": 4.940219037022375,
+    "baseline": 9.381829350731238,
+    "reference": 6.025264481357264,
+    "ref_label": "upper",
+    "ratio": 0.8199173749646805,
+    "iterations": 10
+  },
+  {
+    "dataset": "half_moons",
+    "n": 28,
+    "k": 2,
+    "algo_sum": 1.6080529447183174,
+    "baseline": 2.3286642343523183,
+    "reference": 1.6905505022384915,
+    "ref_label": "upper",
+    "ratio": 0.9512007731144752,
+    "iterations": 2
+  }
+]

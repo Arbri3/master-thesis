@@ -1,0 +1,308 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array}
+\usepackage{graphicx,xcolor,hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\Bp}{\mathcal{B}'}
+\newcommand{\OPT}{\mathrm{OPT}}
+\title{A Worked Example of the (3+$\varepsilon$)-MSR Algorithm}
+\author{Companion to the Buchem--Ettmayr--Rosado--Wiese paper}
+\date{}
+\begin{document}
+\maketitle
+\begin{center}\large 10 points in $\R^2$, $k=2$, $\varepsilon=0.5$\end{center}
+
+\section*{Purpose}
+
+This is a step-by-step trace of the $(3+\varepsilon)$-approximation
+algorithm for Minimum Sum of Radii on a small instance, recording
+\emph{every} intermediate quantity~--- the candidate set $\B$, the
+slack tolerance $\mu$, the working set $X''$, every dual variable
+$\alpha_j$ and the Lagrangian $\lambda$, every $\delta$-candidate and
+the chosen $\delta$, every newly almost-tight pair, the connected
+components, and finally the structured set $\Bp$ and the integer
+clusters that come out of it.
+
+The point of the document is \emph{not} to be self-contained on the
+theory side; for that, see the paper. The point is that you can read
+this and match every line against your own pen-and-paper run.
+
+\section{Setup}
+\subsection*{The point set $X \subset \R^2$}
+\begin{center}
+\begin{tabular}{c|cc|l}
+\toprule
+$j$ & $x_j$ & $y_j$ & comment \\
+\midrule
+0 & 0.00 & 0.00 & cluster A \\
+1 & 1.00 & 0.10 & cluster A \\
+2 & 0.10 & 1.00 & cluster A \\
+3 & 0.50 & 0.50 & cluster A \\
+4 & 25.00 & 0.00 & cluster B \\
+5 & 26.00 & 0.10 & cluster B \\
+6 & 25.40 & 0.60 & cluster B \\
+7 & 5.00 & 5.00 & cluster C \\
+8 & 6.00 & 5.10 & cluster C \\
+9 & 5.40 & 5.70 & cluster C \\
+\bottomrule
+\end{tabular}
+\end{center}
+\subsection*{Parameters and tolerances}
+\begin{itemize}
+\item Number of clusters: $k = 2$.
+\item Approximation parameter: $\varepsilon = 0.5$.
+\item Diameter of $X$: $\mathrm{diam}(X) = 26.000$.
+\item Slack tolerance: $\mu = \varepsilon\,\mathrm{diam}(X)/n^2 = 0.1300$.
+\item Candidate set size: $|\B| = 97$ (one pair per distinct $(i, d(i,j))$).
+\end{itemize}
+\subsection*{The candidate ball set $\B$}
+Every candidate is a ball of the form $B(i,r)$ with center $i\in X$ and radius equal to a pairwise distance $d(i,j)$. Hence
+\[
+\B = \{B(i,d(i,j)) : i,j\in X\}.
+\]
+\section{The LP and its dual (recap)}
+
+For every $(i,r)\in\B$, let $x_{i,r}\in\{0,1\}$ indicate whether
+the ball $B(i,r)$ is selected. The LP relaxation is
+\[
+\begin{aligned}
+(P)\quad\min\;& \sum_{(i,r)\in\B} r\,x_{i,r}\\
+\text{s.t.}\;& \sum_{(i,r)\,:\, j\in B(i,r)} x_{i,r}\geq 1\quad\forall j\in X,\\
+& \sum_{(i,r)\in\B} x_{i,r}\leq k,\quad x_{i,r}\geq 0.
+\end{aligned}
+\]
+The dual is
+\[
+\begin{aligned}
+(D)\quad\max\;& \sum_{j\in X}\alpha_j - k\lambda\\
+\text{s.t.}\;& \sum_{j\in B(i,r)} \alpha_j\leq r+\lambda\quad\forall (i,r)\in\B,\\
+& \alpha_j,\lambda\geq 0.
+\end{aligned}
+\]
+A pair $(i,r)$ is \emph{almost tight} when its dual constraint is
+satisfied within $\mu$:
+\[
+\sum_{j\in B(i,r)\cap X}\alpha_j \;\geq\; r+\lambda-\mu.
+\]
+
+\section{Initial state (iteration 0)}
+All variables are zero. The pairs $(j,0)$ for $j\in X$ are trivially almost tight (both sides equal zero, slack is $\mu=0.1300\geq 0$).
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/iter00.pdf}\end{center}
+\noindent\emph{Reading this figure.} Each black dot is a point of $X$, labelled $0,\ldots,9$. Dot \emph{size} is proportional to $\alpha_j$ -- here all dots are the same size because every $\alpha_j=0$. Almost-tight pairs of positive radius would be shown as dashed circles, but at this stage there are none. The shaded patches mark connected components of almost-tight pairs; each point is its own component.
+\subsection*{Current almost-tight set}
+$\mathcal{B}_{\mathrm{tight}} = \{B(0,0.000), B(1,0.000), B(2,0.000), B(3,0.000), B(4,0.000), B(5,0.000), B(6,0.000), B(7,0.000), B(8,0.000), B(9,0.000)\}.$
+\bigskip
+Number of components: \textbf{10}. Since this is greater than $k=2$, we enter the main loop.
+\section{Iteration 1}
+\subsection*{Choosing $X''$}
+$X''$ is a maximal subset of $X$ such that every currently almost-tight pair covers at most one point of $X''$. Sweeping points $0,\dots,9$ in order and adding $j$ whenever no almost-tight pair covering $j$ also covers a point already in $X''$, we obtain $X'' = \{0, 1, 2, 3, 4, 5, 6, 7, 8, 9\}$ (size 10).
+\subsection*{$\delta$-candidates}
+For each non-almost-tight pair $(i,r)\in\B$ with $|B(i,r)\cap X''|\geq 2$, raising $\lambda$ and $\alpha_j\,(j\in X'')$ uniformly by $\delta$ shrinks its slack by $(|B(i,r)\cap X''|-1)\delta$. The maximum allowed $\delta$ before the constraint becomes almost tight is $\delta_{(i,r)} = \mathrm{slack}(i,r)/(|B(i,r)\cap X''|-1)$. The binding $\delta$ is the minimum of these.
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{rrrrrr}
+\toprule
+$i$ & $r$ & $|B(i,r)\cap X''|$ & $r+\lambda-\sum\alpha$ & slack$-\mu$ & $\delta_{(i,r)}$ \\
+\midrule
+3 & 0.707 & 4 & 0.7071 & 0.5771 & 0.1924 \\
+3 & 0.640 & 3 & 0.6403 & 0.5103 & 0.2552 \\
+0 & 1.005 & 4 & 1.0050 & 0.8750 & 0.2917 \\
+6 & 0.781 & 3 & 0.7810 & 0.6510 & 0.3255 \\
+9 & 0.849 & 3 & 0.8485 & 0.7185 & 0.3593 \\
+1 & 1.273 & 4 & 1.2728 & 1.1428 & 0.3809 \\
+2 & 1.273 & 4 & 1.2728 & 1.1428 & 0.3809 \\
+1 & 1.005 & 3 & 1.0050 & 0.8750 & 0.4375 \\
+\multicolumn{6}{c}{\ldots and 79 more candidates} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent The minimum is $\delta = 0.1924$.
+\subsection*{Update}
+After updating $\lambda \leftarrow \lambda + \delta = 0.1924$ and $\alpha_j \leftarrow \alpha_j + \delta$ for $j\in X''$, the dual variables become:
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{c|cccccccccc}
+\toprule
+$j$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+$\alpha_j$ & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 & 0.192 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\subsection*{Newly almost-tight pairs}
+\begin{itemize}
+\item $(3,\,0.707)$ -- covers $\{0,1,2,3\}$.
+\end{itemize}
+\subsection*{Current almost-tight set}
+$\mathcal{B}_{\mathrm{tight}} = \{B(0,0.000), B(1,0.000), B(2,0.000), B(3,0.000), B(3,0.707), B(4,0.000), B(5,0.000), B(6,0.000), B(7,0.000), B(8,0.000), B(9,0.000)\}.$
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/iter01.pdf}\end{center}
+\noindent\emph{Reading this figure.} Orange squares mark $X''$. Black dot size is proportional to $\alpha_j$. Dashed circles outline almost-tight pairs of positive radius; shaded patches are connected components of almost-tight pairs.
+\bigskip Number of components after iteration 1: \textbf{7}.
+\section{Iteration 2}
+\subsection*{Choosing $X''$}
+$X''$ is a maximal subset of $X$ such that every currently almost-tight pair covers at most one point of $X''$. Sweeping points $0,\dots,9$ in order and adding $j$ whenever no almost-tight pair covering $j$ also covers a point already in $X''$, we obtain $X'' = \{0, 4, 5, 6, 7, 8, 9\}$ (size 7).
+\subsection*{$\delta$-candidates}
+For each non-almost-tight pair $(i,r)\in\B$ with $|B(i,r)\cap X''|\geq 2$, raising $\lambda$ and $\alpha_j\,(j\in X'')$ uniformly by $\delta$ shrinks its slack by $(|B(i,r)\cap X''|-1)\delta$. The maximum allowed $\delta$ before the constraint becomes almost tight is $\delta_{(i,r)} = \mathrm{slack}(i,r)/(|B(i,r)\cap X''|-1)$. The binding $\delta$ is the minimum of these.
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{rrrrrr}
+\toprule
+$i$ & $r$ & $|B(i,r)\cap X''|$ & $r+\lambda-\sum\alpha$ & slack$-\mu$ & $\delta_{(i,r)}$ \\
+\midrule
+6 & 0.781 & 3 & 0.3963 & 0.2663 & 0.1331 \\
+9 & 0.849 & 3 & 0.4638 & 0.3338 & 0.1669 \\
+4 & 1.005 & 3 & 0.6203 & 0.4902 & 0.2451 \\
+5 & 1.005 & 3 & 0.6203 & 0.4902 & 0.2451 \\
+7 & 1.005 & 3 & 0.6203 & 0.4902 & 0.2451 \\
+8 & 1.005 & 3 & 0.6203 & 0.4902 & 0.2451 \\
+4 & 0.721 & 2 & 0.5287 & 0.3987 & 0.3987 \\
+6 & 0.721 & 2 & 0.5287 & 0.3987 & 0.3987 \\
+\multicolumn{6}{c}{\ldots and 69 more candidates} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent The minimum is $\delta = 0.1331$.
+\subsection*{Update}
+After updating $\lambda \leftarrow \lambda + \delta = 0.3255$ and $\alpha_j \leftarrow \alpha_j + \delta$ for $j\in X''$, the dual variables become:
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{c|cccccccccc}
+\toprule
+$j$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+$\alpha_j$ & 0.326 & 0.192 & 0.192 & 0.192 & 0.326 & 0.326 & 0.326 & 0.326 & 0.326 & 0.326 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\subsection*{Newly almost-tight pairs}
+\begin{itemize}
+\item $(6,\,0.781)$ -- covers $\{4,5,6\}$.
+\end{itemize}
+\subsection*{Current almost-tight set}
+$\mathcal{B}_{\mathrm{tight}} = \{B(0,0.000), B(3,0.707), B(4,0.000), B(5,0.000), B(6,0.000), B(6,0.781), B(7,0.000), B(8,0.000), B(9,0.000)\}.$
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/iter02.pdf}\end{center}
+\noindent\emph{Reading this figure.} Orange squares mark $X''$. Black dot size is proportional to $\alpha_j$. Dashed circles outline almost-tight pairs of positive radius; shaded patches are connected components of almost-tight pairs.
+\bigskip Number of components after iteration 2: \textbf{5}.
+\section{Iteration 3}
+\subsection*{Choosing $X''$}
+$X''$ is a maximal subset of $X$ such that every currently almost-tight pair covers at most one point of $X''$. Sweeping points $0,\dots,9$ in order and adding $j$ whenever no almost-tight pair covering $j$ also covers a point already in $X''$, we obtain $X'' = \{0, 4, 7, 8, 9\}$ (size 5).
+\subsection*{$\delta$-candidates}
+For each non-almost-tight pair $(i,r)\in\B$ with $|B(i,r)\cap X''|\geq 2$, raising $\lambda$ and $\alpha_j\,(j\in X'')$ uniformly by $\delta$ shrinks its slack by $(|B(i,r)\cap X''|-1)\delta$. The maximum allowed $\delta$ before the constraint becomes almost tight is $\delta_{(i,r)} = \mathrm{slack}(i,r)/(|B(i,r)\cap X''|-1)$. The binding $\delta$ is the minimum of these.
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{rrrrrr}
+\toprule
+$i$ & $r$ & $|B(i,r)\cap X''|$ & $r+\lambda-\sum\alpha$ & slack$-\mu$ & $\delta_{(i,r)}$ \\
+\midrule
+9 & 0.849 & 3 & 0.1975 & 0.0675 & 0.0338 \\
+7 & 1.005 & 3 & 0.3540 & 0.2240 & 0.1120 \\
+8 & 1.005 & 3 & 0.3540 & 0.2240 & 0.1120 \\
+7 & 0.806 & 2 & 0.4807 & 0.3507 & 0.3507 \\
+9 & 0.806 & 2 & 0.4807 & 0.3507 & 0.3507 \\
+8 & 0.849 & 2 & 0.5230 & 0.3930 & 0.3930 \\
+7 & 7.071 & 4 & 5.5174 & 5.3874 & 1.7958 \\
+1 & 7.122 & 4 & 5.5682 & 5.4382 & 1.8127 \\
+\multicolumn{6}{c}{\ldots and 63 more candidates} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent The minimum is $\delta = 0.0338$.
+\subsection*{Update}
+After updating $\lambda \leftarrow \lambda + \delta = 0.3593$ and $\alpha_j \leftarrow \alpha_j + \delta$ for $j\in X''$, the dual variables become:
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{c|cccccccccc}
+\toprule
+$j$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+$\alpha_j$ & 0.359 & 0.192 & 0.192 & 0.192 & 0.359 & 0.326 & 0.326 & 0.359 & 0.359 & 0.359 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\subsection*{Newly almost-tight pairs}
+\begin{itemize}
+\item $(9,\,0.849)$ -- covers $\{7,8,9\}$.
+\end{itemize}
+\subsection*{Current almost-tight set}
+$\mathcal{B}_{\mathrm{tight}} = \{B(0,0.000), B(3,0.707), B(4,0.000), B(5,0.000), B(6,0.000), B(6,0.781), B(7,0.000), B(8,0.000), B(9,0.000), B(9,0.849)\}.$
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/iter03.pdf}\end{center}
+\noindent\emph{Reading this figure.} Orange squares mark $X''$. Black dot size is proportional to $\alpha_j$. Dashed circles outline almost-tight pairs of positive radius; shaded patches are connected components of almost-tight pairs.
+\bigskip Number of components after iteration 3: \textbf{3}.
+\section{Iteration 4}
+\subsection*{Choosing $X''$}
+$X''$ is a maximal subset of $X$ such that every currently almost-tight pair covers at most one point of $X''$. Sweeping points $0,\dots,9$ in order and adding $j$ whenever no almost-tight pair covering $j$ also covers a point already in $X''$, we obtain $X'' = \{0, 4, 7\}$ (size 3).
+\subsection*{$\delta$-candidates}
+For each non-almost-tight pair $(i,r)\in\B$ with $|B(i,r)\cap X''|\geq 2$, raising $\lambda$ and $\alpha_j\,(j\in X'')$ uniformly by $\delta$ shrinks its slack by $(|B(i,r)\cap X''|-1)\delta$. The maximum allowed $\delta$ before the constraint becomes almost tight is $\delta_{(i,r)} = \mathrm{slack}(i,r)/(|B(i,r)\cap X''|-1)$. The binding $\delta$ is the minimum of these.
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{rrrrrr}
+\toprule
+$i$ & $r$ & $|B(i,r)\cap X''|$ & $r+\lambda-\sum\alpha$ & slack$-\mu$ & $\delta_{(i,r)}$ \\
+\midrule
+1 & 6.325 & 2 & 5.3890 & 5.2590 & 5.2590 \\
+2 & 6.325 & 2 & 5.3890 & 5.2590 & 5.2590 \\
+7 & 7.071 & 2 & 5.4162 & 5.2862 & 5.2862 \\
+3 & 6.364 & 2 & 5.4276 & 5.2976 & 5.2976 \\
+1 & 7.122 & 2 & 5.4669 & 5.3369 & 5.3369 \\
+3 & 7.170 & 2 & 5.5152 & 5.3852 & 5.3852 \\
+2 & 7.185 & 2 & 5.5298 & 5.3998 & 5.3998 \\
+1 & 7.071 & 2 & 5.7754 & 5.6454 & 5.6454 \\
+\multicolumn{6}{c}{\ldots and 43 more candidates} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent The minimum is $\delta = 5.2590$.
+\subsection*{Update}
+After updating $\lambda \leftarrow \lambda + \delta = 5.6182$ and $\alpha_j \leftarrow \alpha_j + \delta$ for $j\in X''$, the dual variables become:
+\par\smallskip
+\begin{center}\small
+\begin{tabular}{c|cccccccccc}
+\toprule
+$j$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+$\alpha_j$ & 5.618 & 0.192 & 0.192 & 0.192 & 5.618 & 0.326 & 0.326 & 5.618 & 0.359 & 0.359 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\subsection*{Newly almost-tight pairs}
+\begin{itemize}
+\item $(1,\,6.325)$ -- covers $\{0,1,2,3,7\}$.
+\item $(2,\,6.325)$ -- covers $\{0,1,2,3,7\}$.
+\end{itemize}
+\subsection*{Current almost-tight set}
+$\mathcal{B}_{\mathrm{tight}} = \{B(0,0.000), B(1,6.325), B(2,6.325), B(3,0.707), B(4,0.000), B(6,0.781), B(7,0.000), B(9,0.849)\}.$
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/iter04.pdf}\end{center}
+\noindent\emph{Reading this figure.} Orange squares mark $X''$. Black dot size is proportional to $\alpha_j$. Dashed circles outline almost-tight pairs of positive radius; shaded patches are connected components of almost-tight pairs.
+\bigskip Number of components after iteration 4: \textbf{2}.
+This is $\leq k=2$, so the main loop terminates.
+\section{Structured-pairs construction}
+Let $\B_0$ be the almost-tight set just before the last iteration and $\B_1$ the almost-tight set after it. We initialise $\Bp := \B_0\cap\B_1$ and add pairs of $\B_1\setminus \B_0$ one at a time until the component count drops to $\leq k$. The last added pair is the special pair $(i^*,r^*)$.
+\par\smallskip Here $|\B_0\cap\B_1| = 6$ and $|\B_1\setminus \B_0| = 2$. After the construction, $|\Bp| = 7$, with \textbf{2} connected components and special pair $(i^*,r^*) = (1, 6.325)$.
+\section{Cluster construction (the integer step)}
+For each connected component $C$ of $\Bp$ we collect $X(C) := \bigcup_{(i,r)\in C} B(i,r)\cap X$ and search over $i\in X$ for the smallest $r = \max_{j\in X(C)} d(i,j)$. The resulting ball is the integer cluster.
+\par\smallskip
+\begin{center}
+\begin{tabular}{cccll}
+\toprule
+comp. & centre $i$ & radius $r$ & members $X(C)$ \\
+\midrule
+0 & 6 & 0.781 & $\{4,5,6\}$ \\
+1 & 7 & 7.071 & $\{0,1,2,3,7,8,9\}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\par\smallskip\textbf{Total cost:} $\sum_\ell r_\ell = 7.852$.
+\begin{center}\includegraphics[width=0.85\textwidth]{worked_figures/final.pdf}\end{center}
+\section{Sanity check vs.\ optimum}
+For this instance, brute-force enumeration of all $k^n = 2^{10}$ assignments gives the exact optimum. Compare this with the algorithm's reported $\sum_\ell r_\ell = 7.852$ to read off the realised approximation ratio. The theoretical worst-case bound is $3+\varepsilon = 3.5$.
+\section*{Cheat sheet of all dual values at the end}
+\begin{center}\small
+\begin{tabular}{c|cccccccccc}
+\toprule
+$j$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+$\alpha_j$ & 5.618 & 0.192 & 0.192 & 0.192 & 5.618 & 0.326 & 0.326 & 5.618 & 0.359 & 0.359 \\
+\bottomrule
+\end{tabular}
+\\[2pt]Final $\lambda = 5.6182$, $\sum_j \alpha_j = 18.8014$, $\sum_j \alpha_j - k\lambda = 7.5649$ (a lower bound on $\OPT_{LP}$ by weak duality).
+\end{center}
+\end{document}
