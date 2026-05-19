@@ -1,0 +1,12 @@
+Asymptotic integrality gap study  (regular (k+1)-gon family)
+============================================================
+
+Closed forms:
+  OPT_LP = D / k
+  OPT_IP = 2 sin(pi/(k+1))
+  IntGap = 2k sin(pi/(k+1)) / D
+           ->  pi  ~ 3.14159  as k -> oo
+
+Numerical verification: max |emp - cf| < 6.1e-16
+
+At k=30:  IntGap = 3.0390, pi - IntGap = 0.10264

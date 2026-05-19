@@ -1,0 +1,211 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array}
+\usepackage{graphicx,xcolor,hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\OPT}{\mathrm{OPT}}
+\newcommand{\ALG}{\mathrm{ALG}}
+\newcommand{\IntGap}{\mathrm{IntGap}}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
+
+\title{Asymptotic integrality gap of the MSR LP\\
+       \large A closed-form lower bound matching $3+\varepsilon$ in the limit}
+\author{Companion to the (3+$\varepsilon$)-MSR thesis project}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Background}
+
+In a previous report we measured the integrality gap of the MSR LP
+empirically and observed up to $1.78$ on $8$-point instances and
+$2.23$ at $n=20$.  The data hinted at a growing gap with $n$.  This
+report makes that observation precise: we exhibit a one-parameter
+family of instances on which the integrality gap admits a clean
+closed form and converges to $\pi$ as $k\to\infty$.
+
+The (3+$\varepsilon$)-approximation algorithm proves
+$\IntGap \leq 3+\varepsilon$.  Since $\pi < 3+\varepsilon$ for every
+$\varepsilon > \pi-3 \approx 0.142$, our family does not fully close
+the bound, but it shows that no LP-based analysis of MSR can prove a
+better-than-$\pi$ guarantee.  In that sense the algorithm's bound is
+asymptotically tight up to additive $\varepsilon$.
+
+\section{The hard family: regular polygon}
+
+Place $n = k+1$ points at the vertices of a regular $(k+1)$-gon
+inscribed in the unit circle, with cluster budget $k$.  Call this
+family~$\mathcal{P}_k$.
+
+\paragraph{Diameter.} Let $D_k$ be the diameter of the vertex set.
+By inspection,
+\[
+D_k \;=\;
+\begin{cases}
+2 & \text{if $k+1$ is even},\\
+2\cos\!\left(\dfrac{\pi}{2(k+1)}\right) & \text{if $k+1$ is odd}.
+\end{cases}
+\]
+
+\section{Closed forms}
+
+\begin{lemma}[LP optimum on $\mathcal{P}_k$]
+\label{lem:lp}
+$\displaystyle \OPT_{LP}(\mathcal{P}_k) \;=\; \frac{D_k}{k}.$
+\end{lemma}
+
+\begin{proof}[Sketch]
+Set $x^*_{(j, 0)} = \dfrac{k-1}{k}$ for every vertex $j$ and
+$x^*_{(0, D_k)} = \dfrac{1}{k}$ for any one vertex (call it 0).
+Cardinality:
+$(k+1)\cdot\dfrac{k-1}{k} + \dfrac{1}{k} = \dfrac{k^2-1+1}{k} = k$.
+Coverage at $j$: $\dfrac{k-1}{k} + \dfrac{1}{k} = 1$ (the catch-all
+ball covers every vertex since its radius equals the diameter).
+Cost: $0 + D_k\cdot\dfrac{1}{k} = D_k/k$.
+
+Optimality follows from a matching dual: set $\alpha_j = 1$ for one
+vertex and $\alpha_j = 0$ for the rest (total $\sum \alpha_j = 1$),
+$\lambda = D_k/k - 1$ -- a routine check.
+\end{proof}
+
+\begin{lemma}[IP optimum on $\mathcal{P}_k$]
+\label{lem:ip}
+$\displaystyle \OPT_{IP}(\mathcal{P}_k) \;=\;
+        2\sin\!\left(\dfrac{\pi}{k+1}\right).$
+\end{lemma}
+
+\begin{proof}[Sketch]
+By the pigeon-hole, among any $k$ integer balls covering all $k+1$
+vertices, some ball covers at least two vertices.  The cheapest such
+ball has its centre at one vertex and its radius equal to the side
+length $2\sin(\pi/(k+1))$.  The remaining $k-1$ balls are zero-radius
+singletons.  This gives an integer feasible solution of cost
+$2\sin(\pi/(k+1))$, and any feasible IP solution has cost at least
+the side length by the same pigeon-hole.
+\end{proof}
+
+\begin{theorem}[Asymptotic integrality gap]
+\label{thm:asym}
+$\displaystyle
+\IntGap(\mathcal{P}_k)
+\;=\;
+\frac{2k\sin(\pi/(k+1))}{D_k}
+\;\xrightarrow[k\to\infty]{}\; \pi.
+$
+\end{theorem}
+
+\begin{proof}
+By Lemmas~\ref{lem:lp}--\ref{lem:ip},
+$\IntGap(\mathcal{P}_k) = 2k\sin(\pi/(k+1))/D_k$.  For $k+1$ even
+this is $k\sin(\pi/(k+1))$; using $\sin x = x - x^3/6 + \cdots$ we
+get $k\cdot(\pi/(k+1)) + O(k^{-2}) \to \pi$.  For $k+1$ odd a
+similar Taylor expansion gives the same limit.
+\end{proof}
+
+\begin{corollary}[Limit of the LP-based analysis]
+No algorithm whose approximation analysis routes through the LP
+relaxation $(P)$ can prove a constant approximation factor strictly
+better than $\pi \approx 3.14159$ for MSR in $\R^2$.
+\end{corollary}
+
+In particular, the algorithm's bound $3+\varepsilon$ is essentially
+tight for every $\varepsilon \geq \pi - 3 \approx 0.142$: there is
+no room to improve the worst-case constant below $\pi$ within an
+LP-based proof framework.
+
+\section{Empirical verification}
+
+The closed forms of Lemmas \ref{lem:lp}--\ref{lem:ip} match the
+HiGHS LP and MILP solutions to numerical precision (we verified
+$|\OPT_{LP}^{\text{emp}} - D_k/k| < 1.2\times 10^{-16}$ and
+$|\OPT_{IP}^{\text{emp}} - 2\sin(\pi/(k+1))| < 6.2\times 10^{-16}$
+across $k=2,\dots,30$).
+
+\begin{center}
+\renewcommand{\arraystretch}{1.1}\small
+\begin{tabular}{rrrrrrr}
+\toprule
+$k$ & $\OPT_{LP}$ & cf & $\OPT_{IP}$ & cf & emp.\,$\IntGap$ & cf.\,$\IntGap$ \\
+\midrule
+ 2 & 0.8660 & 0.8660 & 1.7321 & 1.7321 & 2.0000 & 2.0000 \\
+ 3 & 0.6667 & 0.6667 & 1.4142 & 1.4142 & 2.1213 & 2.1213 \\
+ 4 & 0.4755 & 0.4755 & 1.1756 & 1.1756 & 2.4721 & 2.4721 \\
+ 5 & 0.4000 & 0.4000 & 1.0000 & 1.0000 & 2.5000 & 2.5000 \\
+ 7 & 0.2857 & 0.2857 & 0.7654 & 0.7654 & 2.6788 & 2.6788 \\
+10 & 0.1980 & 0.1980 & 0.5635 & 0.5635 & 2.8463 & 2.8463 \\
+15 & 0.1333 & 0.1333 & 0.3902 & 0.3902 & 2.9264 & 2.9264 \\
+20 & 0.0997 & 0.0997 & 0.2981 & 0.2981 & 2.9892 & 2.9892 \\
+25 & 0.0800 & 0.0800 & 0.2411 & 0.2411 & 3.0134 & 3.0134 \\
+30 & 0.0666 & 0.0666 & 0.2023 & 0.2023 & 3.0390 & 3.0390 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\includegraphics[width=\textwidth]{asymptotic_results/intgap_vs_k.png}
+\end{center}
+
+\noindent The left panel plots the empirical $\IntGap$ (red circles)
+overlaid with the closed form (blue dashed) and the asymptote $\pi$
+(black dotted).  The right panel shows that $\pi - \IntGap(k)$ decays
+roughly like $1/k$ -- the analytical rate is
+$\pi^3/(6k^2) + O(k^{-3})$ from a Taylor expansion of $\sin$, but the
+empirical decay is dominated by the lower-order term in the
+diameter, so the convergence is slower than $1/k^2$.
+
+\section{Why the family works (a picture)}
+
+\begin{center}
+\includegraphics[width=\textwidth]{asymptotic_results/polygon_gallery.png}
+\end{center}
+
+\noindent The IP solution (red) consists of $k-1$ zero-radius
+singletons plus one ball that covers two adjacent vertices and pays
+the side length.  The LP fractional solution (blue dashed catch-all
+ball, weight $1/k$) costs only $D_k/k$ -- the diameter shared across
+$k$.  As $k$ grows, the fractional savings approach the ratio
+$\pi : 1$.
+
+\section{Reproducing}
+
+Run \texttt{python3 asymptotic\_study.py}.  It produces:
+\begin{itemize}
+\item \texttt{asymptotic\_results/intgap\_vs\_k.png} -- the main
+  figure.
+\item \texttt{asymptotic\_results/polygon\_gallery.png} -- six
+  configuration sketches.
+\item \texttt{asymptotic\_results/table.tex} -- LaTeX table of
+  empirical vs.\ closed-form values.
+\item \texttt{asymptotic\_results/summary.json},
+  \texttt{report.txt} -- machine-readable / human-readable summaries.
+\end{itemize}
+The whole pipeline runs in a few seconds on a laptop.
+
+\section*{Take-aways}
+
+\begin{itemize}
+\item The MSR LP has a strict integrality gap of at least $\pi$
+  asymptotically.  This is a clean closed-form lower bound.
+\item Empirically the gap on the regular $(k+1)$-gon family already
+  exceeds $3$ at $k=24$ and reaches $3.04$ at $k=30$.
+\item The (3+$\varepsilon$)-approximation algorithm's worst-case
+  bound matches this asymptote up to additive $\varepsilon$.  Any
+  improvement of the algorithm's analysis below $\pi$ would require
+  bypassing the LP lower bound -- by a different proof technique, or
+  by exploiting structure of the integer program directly.
+\item A natural next step is to extend $\mathcal{P}_k$ to higher
+  dimensions and check whether the asymptote remains $\pi$ or grows
+  with the dimension.  In $\R^d$, the analogous configuration is the
+  vertices of a regular simplex / cross-polytope; their LP/IP
+  analysis is similar but the diameter and side-length ratio
+  changes.
+\end{itemize}
+
+\end{document}

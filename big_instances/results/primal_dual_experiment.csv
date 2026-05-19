@@ -1,0 +1,10 @@
+mode,kind,n,k,LP,kmeans,auto,primal_dual,ratio,time_s,pool,cache,covered
+full-pool,k_plus_one_clumps,100,5,5.691,11.365,11.093,11.093,1.949,11.61,1022,87,100/100
+full-pool,gaussian_blobs,100,5,6.854,6.854,6.854,6.854,1.000,4.79,1010,81,100/100
+full-pool,uniform,100,5,12.520,25.312,12.726,12.726,1.016,2.78,1009,297,100/100
+outlier-capped,k_plus_one_clumps,200,10,5.574,8.724,8.724,19.707,3.535,0.19,120,12,200/200
+outlier-capped,gaussian_blobs,200,10,17.910,23.281,18.275,19.330,1.079,0.18,120,6,200/200
+outlier-capped,uniform,200,10,12.116,37.667,12.345,13.199,1.089,0.19,120,6,200/200
+outlier-capped,k_plus_one_clumps,300,15,6.690,8.851,8.565,19.714,2.947,0.65,120,17,300/300
+outlier-capped,gaussian_blobs,300,15,16.188,29.825,16.651,17.726,1.095,0.61,120,6,300/300
+outlier-capped,uniform,300,15,11.561,47.178,11.561,13.022,1.126,0.65,120,6,300/300

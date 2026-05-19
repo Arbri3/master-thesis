@@ -1,0 +1,29 @@
+\documentclass[12pt]{article}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[margin=0.7in]{geometry}
+\usepackage{longtable}
+\usepackage{xcolor}
+
+\title{Big-Instance MSR Benchmark Results}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{table}[ht]
+  \centering
+  \scriptsize
+  \resizebox{\textwidth}{!}{\input{table.tex}}
+  \caption{Benchmark results for the Minimum Sum of Radii problem. The LP-guided column uses the LP-guided candidate pool and fast completion path for larger residual subproblems.}
+\end{table}
+
+\clearpage
+{\scriptsize
+\setlength{\tabcolsep}{3pt}
+\input{solution_details.tex}
+}
+
+\end{document}

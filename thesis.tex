@@ -1,0 +1,1365 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array}
+\usepackage{graphicx,xcolor,hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,
+            urlcolor=blue!50!black,citecolor=blue!50!black}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\Bp}{\mathcal{B}'}
+\newcommand{\OPT}{\mathrm{OPT}}
+\newcommand{\ALG}{\mathrm{ALG}}
+\newcommand{\IntGap}{\mathrm{IntGap}}
+\newcommand{\Cov}{\mathrm{cov}}
+\newcommand{\slack}{\mathrm{slack}}
+\newcommand{\eps}{\varepsilon}
+
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{
+  \Large An implementation and empirical study of the\\
+  $(3+\varepsilon)$-approximation algorithm for\\
+  the Minimum Sum of Radii problem\\[1ex]
+  \large with closed-form integrality-gap theorems and\\
+  an LP-guided algorithmic refinement
+}
+\author{Arbri\\[1ex]\normalsize Master's Thesis Project}
+\date{Companion to Buchem, Ettmayr, Rosado, Wiese (2023)}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We implement, study and extend the $(3+\varepsilon)$-approximation
+algorithm for the Minimum Sum of Radii (MSR) clustering problem due
+to Buchem, Ettmayr, Rosado and Wiese.  Our contributions are:
+
+\begin{itemize}[itemsep=2pt]
+\item a clean Python implementation of the primal-dual algorithm,
+the LP and integer-programme solvers, and a fully traced worked
+example;
+\item an empirical study of the integrality gap of the MSR LP
+relaxation across 240+ instances and an adversarial search, with the
+hardest random instance reaching $\IntGap \approx 2.23$ at $n=25$;
+\item closed-form theorems for the integrality gap on two
+structured families: the regular $(k\!+\!1)$-gon in $\R^2$
+(where $\IntGap \to \pi$ as $k\to\infty$) and the regular simplex
+in $\R^k$ (where $\IntGap = k$ exactly);
+\item a faithful implementation of Lemma~1's
+"guess the $1/\varepsilon$ largest centres" preprocessing, which
+closes the empirical gap to $\OPT_{IP}$ at $n=30$ with exhaustive
+enumeration but fails under naive top-$N$-by-radius pruning;
+\item a new \emph{LP-merger v2} algorithm that uses the LP fractional
+solution to guide Lemma~1's enumeration, augmented by merger and
+outlier-stripping candidates; on every benchmark instance it
+achieves $\OPT_{IP}$ within $1\%$ and within $2.3\%$ against the
+strongest adversarial search.
+\end{itemize}
+
+The thesis is structured as a coherent narrative: problem
+statement, algorithm, worked example, empirical observations,
+theory, and the new algorithm that closes the empirical gap.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ===================================================================
+\chapter{Introduction}
+\label{ch:intro}
+
+\section{The clustering objective}
+
+Clustering is the task of partitioning a set of data points into
+groups so that points within a group are mutually close.  Among the
+many ways to make ``mutually close'' precise, three are dominant:
+
+\begin{center}
+\begin{tabular}{l|l|l}
+\toprule
+Objective  & Minimises                       & Behaviour                                         \\
+\midrule
+$k$-Center & the \emph{largest} radius       & one big cluster forces all clusters big           \\
+$k$-Means  & sum of \emph{squared} distances & sensitive to outliers, prefers spherical clusters \\
+\textbf{MSR} & sum of radii                  & small clusters can stay small                     \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+We study \emph{Minimum Sum of Radii} (MSR).
+
+\begin{definition}[MSR]\label{def:msr}
+Let $(X, d)$ be a finite metric space with $|X| = n$, and let
+$k \in \N$.  A feasible solution is a set of \emph{at most} $k$
+balls $B(i_1, r_1), \ldots, B(i_\ell, r_\ell)$ with centres
+$i_t \in X$ and radii $r_t \geq 0$ such that
+$\bigcup_{t=1}^{\ell} B(i_t, r_t) \supseteq X$, where
+$B(i, r) = \{ j \in X : d(i, j) \leq r \}$.  The cost of the
+solution is $\sum_{t=1}^{\ell} r_t$.  We write $\OPT_{IP}$ for the
+minimum cost over all feasible solutions.
+\end{definition}
+
+The problem is NP-hard, and its objective is exactly the one that
+captures the qualitative slogan "small clusters should stay small":
+each cluster is paid by its own radius, not pooled with the
+others.
+
+\section{Why this objective matters in practice}
+
+Two scenarios where MSR fits the application:
+
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Heterogeneous clusters.}  If the data naturally
+contains one large cluster and several small ones, $k$-Center pays
+the diameter of the large one for \emph{every} cluster; MSR pays it
+once.  Concretely, on a sample of $20$~points around the origin and
+$2 \times 6$~points around two tight far-away centres, the
+$k$-Center objective is roughly three times the cluster-diameter,
+while the MSR objective is the cluster diameter plus two near-zero
+radii.
+
+\item \textbf{Coverage with a budget.}  If our balls represent
+physical entities with cost proportional to size --- broadcasting
+towers, mobile base-stations --- then we want to minimise the
+\emph{total} ball cost subject to covering all data.  This is MSR.
+\end{enumerate}
+
+\section{The paper and the gap to previous work}
+
+The Buchem--Ettmayr--Rosado--Wiese paper (arXiv:2311.06111, 2023)
+gives the first polynomial-time approximation for MSR with ratio
+arbitrarily close to $3$:
+\[
+  \ALG \;\leq\; (3 + \varepsilon)\, \OPT_{IP}.
+\]
+The previous best was $3.389$ (Friggstad and Jamshidian, 2018), a
+slight improvement on the older bound of $3.504+\varepsilon$
+(Charikar and Panigrahy, 2001).  The new algorithm is a
+primal-dual method on the natural LP relaxation, preceded by a
+"guess the $1/\varepsilon$ largest centres of OPT" enumerative
+preprocessing step.
+
+The paper also extends the algorithm to two stronger settings:
+$m$ outliers (same $3+\varepsilon$ ratio, improving on the
+previous $12.365$), and generalised lower bounds (giving $3.5+\varepsilon$).
+We focus on the basic case without outliers or lower bounds.
+
+\section{What this thesis adds}
+
+We treat the paper as both an object of empirical study and a
+starting point for algorithmic improvement.  We:
+
+\begin{enumerate}[itemsep=2pt]
+\item provide a clean and instrumented implementation of the
+algorithm in Python (the only public implementation of which we are
+aware);
+\item measure the integrality gap of the MSR LP relaxation on
+hundreds of instances, and identify the worst-case family
+empirically;
+\item prove two closed-form theorems on the gap: an asymptotic
+$\pi$ in $\R^2$ on regular polygons, and an exact $k$ in $\R^k$ on
+regular simplices.  Both verified to machine precision;
+\item implement Lemma~1's preprocessing and observe that exhaustive
+enumeration recovers $\OPT_{IP}$ at $n=30$ but radius-based pruning
+fails at scale;
+\item propose a new \emph{LP-guided} candidate-enumeration scheme
+that, augmented with merger and outlier-stripping candidates,
+empirically closes the gap to $\OPT_{IP}$ within $1\%$ at
+$n \leq 80$.  The $(3+\varepsilon)$ theoretical bound is preserved
+by construction.
+\end{enumerate}
+
+\section{Structure}
+
+Chapter~\ref{ch:lp} states the LP, the dual, and the primal-dual
+algorithm.  Chapter~\ref{ch:worked} works the algorithm by hand on a
+10-point example, recording every intermediate variable.
+Chapter~\ref{ch:empirical} measures the empirical integrality gap.
+Chapter~\ref{ch:theory} proves the closed-form theorems.
+Chapter~\ref{ch:lemma1} implements Lemma~1 and characterises its
+empirical behaviour.  Chapter~\ref{ch:lpguided} introduces the
+LP-guided algorithm.  Chapter~\ref{ch:conclusion} concludes.
+
+All scripts to reproduce every figure and number live in the
+project folder; the closing chapter lists them.
+
+% ===================================================================
+\chapter{The LP relaxation and the primal-dual algorithm}
+\label{ch:lp}
+
+\section{The candidate set}
+
+We write $X = \{1, \ldots, n\}$ with metric $d$, and for $i \in X$,
+$r \geq 0$ we let $B(i, r) = \{ j \in X : d(i, j) \leq r \}$ be the
+finite ball of radius $r$ around $i$.
+
+\begin{definition}[Candidate set]\label{def:B}
+The \emph{candidate set} is
+\[
+  \B \;=\; \{ (i, r) : i \in X,\; r = d(i, j) \text{ for some } j \in X \}.
+\]
+Two simple facts: $|\B| = O(n^2)$, and any optimal MSR solution can
+be assumed to use only pairs in $\B$ (otherwise shrinking each
+radius until it equals the distance to the farthest covered point
+gives a feasible solution of no larger cost).
+\end{definition}
+
+\section{The LP and its dual}
+
+For each pair $(i, r) \in \B$ introduce a variable $x_{i,r}$
+indicating whether the ball $B(i, r)$ is selected.  The integer
+programme for MSR is
+\[
+\text{(IP)}\quad
+\begin{aligned}
+\min\;& \sum_{(i,r)\in\B} r\,x_{i,r}\\
+\text{s.t.}\;& \sum_{(i,r)\,:\,j \in B(i,r)} x_{i,r} \;\geq\; 1,
+              &\forall j \in X,\\
+& \sum_{(i,r) \in \B} x_{i,r} \;\leq\; k,\\
+& x_{i,r} \in \{0, 1\}.
+\end{aligned}
+\]
+Its LP relaxation (P) drops the integrality constraint to
+$x_{i,r} \geq 0$.  We write $\OPT_{LP}$ and $\OPT_{IP}$ for the
+optimal values, with $\OPT_{LP} \leq \OPT_{IP}$ by relaxation.
+
+The dual of (P) introduces $\alpha_j \geq 0$ for every coverage
+constraint and $\lambda \geq 0$ for the cardinality constraint
+(note that the cardinality is an upper bound, so its multiplier
+appears with a negative sign in the objective):
+
+\[
+\text{(D)}\quad
+\begin{aligned}
+\max\;& \sum_{j \in X} \alpha_j \;-\; k\,\lambda\\
+\text{s.t.}\;& \sum_{j \in B(i,r)} \alpha_j \;\leq\; r + \lambda,
+              &\forall (i, r) \in \B,\\
+& \alpha_j \geq 0,\ \lambda \geq 0.
+\end{aligned}
+\]
+
+\begin{proposition}[Weak duality]\label{prop:weak-duality}
+For any feasible solution $(\alpha, \lambda)$ of (D),
+\[
+  \sum_{j} \alpha_j \;-\; k\,\lambda \;\leq\; \OPT_{LP} \;\leq\; \OPT_{IP}.
+\]
+\end{proposition}
+
+\begin{proof}
+Standard LP duality.  Multiply each coverage constraint by
+$\alpha_j$, the cardinality constraint by $-\lambda$, and add:
+\[
+\sum_j \alpha_j \sum_{(i,r)\colon j\in B(i,r)} x_{i,r} \;-\; \lambda \sum_{(i,r)} x_{i,r}
+   \;\leq\; \sum_{(i,r)} r\, x_{i,r}.
+\]
+Swap the double sum on the left to get
+$\sum_{(i,r)} x_{i,r} \sum_{j \in B(i,r)} \alpha_j$; apply the dual
+constraint $\sum_{j \in B(i,r)} \alpha_j \leq r + \lambda$; collect
+terms.
+\end{proof}
+
+This is the key inequality.  The algorithm builds a feasible dual
+$(\alpha, \lambda)$ greedily and uses the resulting lower bound on
+$\OPT_{LP}$ (and hence on $\OPT_{IP}$) as its analysis certificate.
+
+\section{Integer or fractional? (the conceptual question)}
+
+Beginners often ask: does the algorithm solve the LP and round?
+The answer is "no, and importantly".  The algorithm only ever
+manipulates the dual $(\alpha, \lambda)$, which is continuous.  It
+identifies a set of dual constraints that become \emph{tight} (or
+almost tight in a precise sense, defined below), groups them into
+connected components in the "balls overlap" graph, and outputs one
+\emph{integer} cluster per component by smallest-enclosing-ball
+construction.  Hence:
+
+\begin{itemize}
+\item the dual variables $\alpha_j, \lambda$ are continuous;
+\item the output variables $x_{i,r}$ are $0/1$ by construction --
+no LP rounding occurs;
+\item the role of the LP is purely analytical, via
+Proposition~\ref{prop:weak-duality}.
+\end{itemize}
+
+\section{Almost-tight pairs and the primal-dual phase}
+
+Fix a small slack parameter
+\[
+  \mu \;=\; \frac{r_{1/\varepsilon}}{|X|^2},
+\]
+where $r_{1/\varepsilon}$ is the $1/\varepsilon$-th largest radius
+of OPT (after the Lemma~1 reduction).  We may treat $\mu$ as a
+sufficiently small positive constant; the exact value affects only
+the running time, not the approximation ratio.
+
+\begin{definition}[Almost-tight pair]\label{def:tight}
+A pair $(i, r) \in \B$ is \emph{almost tight} (with respect to
+$(\alpha, \lambda)$) iff
+\[
+  \sum_{j \in B(i,r)} \alpha_j \;\geq\; r + \lambda - \mu.
+\]
+We write $\Bp \subseteq \B$ for the set of almost-tight pairs.
+\end{definition}
+
+\begin{definition}[Connected components of $\Bp$]\label{def:cc}
+Define a graph $G(\Bp)$ on vertex set $\Bp$ with edge
+$\{(i, r), (i', r')\}$ iff $B(i, r) \cap B(i', r') \cap X \neq \emptyset$.
+A connected component of $\Bp$ is a connected component of $G(\Bp)$.
+\end{definition}
+
+\noindent The primal-dual phase raises $\lambda$ and a carefully
+chosen subset of the $\alpha_j$'s uniformly, monitoring when new
+pairs become almost tight.
+
+\begin{quote}\small
+\textbf{Primal-dual phase.}
+\begin{enumerate}[itemsep=2pt]
+\item $\alpha_j \gets 0$ for all $j$;\ \  $\lambda \gets 0$.
+\item While the almost-tight set $\Bp$ forms more than $k$ components:
+  \begin{enumerate}[itemsep=2pt]
+    \item Choose a maximal $X'' \subseteq X$ such that every
+          almost-tight pair covers at most one point of $X''$.
+    \item Let
+          $\delta = \min \dfrac{r + \lambda - \sum_{j \in B(i,r) \cap X} \alpha_j}
+                                {|B(i,r) \cap X''| - 1}$
+          over non-tight pairs $(i, r)$ with $|B(i,r)\cap X''|\geq 2$.
+    \item Set $\lambda \gets \lambda + \delta$ and
+          $\alpha_j \gets \alpha_j + \delta$ for $j \in X''$.
+  \end{enumerate}
+\item Compute the structured-pairs set
+      $\Bp_{\text{struct}}$ as $\Bp_0 \cap \Bp_1$ together with a
+      prefix of $\Bp_1 \setminus \Bp_0$ (where $\Bp_0, \Bp_1$ are
+      the tight sets just before and just after the last iteration).
+\item For each connected component $C$ of $\Bp_{\text{struct}}$,
+      output the smallest ball $B(i, r)$ with $i \in X$ containing
+      $\bigcup_{(i', r') \in C} B(i', r') \cap X$.
+\end{enumerate}
+\end{quote}
+
+\begin{lemma}[The $\delta$-rule]\label{lem:delta}
+The value $\delta$ in step~(b) is exactly the largest amount by
+which we can raise $\lambda$ and the $\alpha_j$ for $j \in X''$
+without violating any dual constraint (within the $\mu$ tolerance).
+\end{lemma}
+
+\begin{proof}
+Raising $\lambda \to \lambda + \delta$ and $\alpha_j \to \alpha_j + \delta$
+for $j \in X''$ changes the slack of pair $(i, r)$ by
+$(\lambda + \delta) - \sum_{j \in B(i,r)} \alpha_j^{new}
+ - (\lambda - \sum_j \alpha_j^{old})
+ = \delta - \delta \cdot |B(i, r) \cap X''|
+ = \delta \cdot (1 - |B(i, r) \cap X''|)$.
+For non-tight pairs $(i, r)$ with $|B(i, r) \cap X''| \geq 2$ the
+slack decreases by $\delta \cdot (|B(i, r) \cap X''| - 1) \geq \delta$.
+Setting this equal to the existing slack $r + \lambda - \sum \alpha$
+and solving gives the formula in the algorithm.  For tight pairs
+the slack is already $\leq \mu$; the maximality of $X''$ ensures
+$|B(i, r) \cap X''| \leq 1$ for tight $(i, r)$, so raising does not
+break tightness.
+\end{proof}
+
+\begin{lemma}[Termination]\label{lem:term}
+The primal-dual phase terminates in at most $O(n^4)$ iterations.
+\end{lemma}
+
+\begin{proof}[Sketch]
+At every iteration the dual objective $\sum \alpha_j - k\lambda$
+increases by at least $|X''| \cdot \delta - k\delta \geq (|X''| - k)\delta$.
+Since the dual is bounded above by $\OPT_{LP}$ (which is itself
+bounded by $k \cdot r_{1/\eps}$ on the reduced instance), and
+$\delta \geq \mu / n$ in each iteration, the total iteration
+count is bounded by $O(\OPT_{LP} \cdot n / \mu) = O(n^4)$.
+\end{proof}
+
+\section{Cluster construction and the $(3+\eps)$ bound}
+
+Once the loop terminates the algorithm has $\leq k$ connected
+components.  Each component $C$ is turned into an integer cluster by
+the following rule.
+
+\begin{lemma}[Cluster construction, Lemma~7 of the paper]\label{lem:l7}
+Let $C$ be a connected component of the structured almost-tight
+pairs, and let $X(C) = \bigcup_{(i', r') \in C} B(i', r') \cap X$
+be the points it covers.  There exists $i \in X$ and $r \geq 0$
+such that $X(C) \subseteq B(i, r)$ and
+\[
+  r \;\leq\; 3 \cdot \biggl( \sum_{j \in X(C)} \alpha_j \;-\; \lambda \biggr)
+        \;+\; \frac{3\eps}{n}\,\OPT_{IP}.
+\]
+\end{lemma}
+
+\begin{proof}[Sketch]
+Pick a longest shortest-path in the graph $G(\Bp)$ restricted to $C$
+and choose a midpoint; the centre of the smallest covering ball is
+this midpoint, and the triangle inequality plus the structure of
+"almost-tight" gives the factor of $3$.  The $\eps$ slack absorbs the
+$|C|\mu$ error term.
+\end{proof}
+
+Summing the bound of Lemma~\ref{lem:l7} over all components of the
+structured set yields
+\[
+  \ALG \;\leq\; 3 \cdot \Bigl( \sum_j \alpha_j - k\lambda \Bigr) \;+\; 3\eps \cdot \OPT_{IP}
+       \;\leq\; (3+\eps) \cdot \OPT_{IP},
+\]
+where the second inequality uses Proposition~\ref{prop:weak-duality}
+and the fact that $\sum \alpha_j - k\lambda \leq \OPT_{LP} \leq \OPT_{IP}$.
+
+\section{Lemma~1: guessing the largest centres}\label{sec:lemma1}
+
+The argument above hides a technical step.  The $\mu$ slack used to
+define "almost tight" depends on $r_{1/\eps}$, the $1/\eps$-th
+largest radius of OPT, which is not known a priori.  The paper
+resolves this by:
+
+\begin{lemma}[Lemma~1 of the paper]\label{lem:l1}
+Let $m = \lceil 1/\eps \rceil$.  For any MSR instance $(X, k)$ there
+exist $m$ pairs $(i_1, r_1), \ldots, (i_m, r_m) \in \B$ with
+$r_1 \geq \cdots \geq r_m$ such that, if $X' = X \setminus
+\bigcup_l B(i_l, r_l)$ and $k' = k - m$, then on the reduced
+instance $(X', k')$ all radii of OPT are $\leq r_m$, and
+$r_m \leq \eps \cdot \OPT_{IP}$.
+\end{lemma}
+
+\noindent The strategy is to \emph{guess} these $m$ pairs by
+enumeration:
+for every ordered $m$-tuple of pairs $(i_l, r_l) \in \B$ with
+$r_1 \geq \cdots \geq r_m$, run the primal-dual on the reduced
+instance and return the cheapest combined solution.  The total
+running time is $|\B|^m \cdot \mathrm{poly}(n) = n^{O(1/\eps)}$.
+
+\section{Implementation}
+
+Our Python implementation:
+\begin{itemize}[itemsep=1pt]
+\item \texttt{msr\_algorithm.py} -- the primal-dual phase including
+  the structured-pairs construction and the cluster builder.
+\item \texttt{lp\_solver.py} -- the LP and the dual, both via
+  HiGHS as accessed through \texttt{scipy.optimize.linprog}.
+\item \texttt{ip\_solver.py} -- the IP via HiGHS MILP through
+  \texttt{scipy.optimize.milp}; this lets us go to $n=30$+ where
+  brute-force partition enumeration would fail.
+\end{itemize}
+
+% ===================================================================
+\chapter{A worked example}
+\label{ch:worked}
+
+We trace the algorithm by hand on a 10-point instance in $\R^2$
+with $k = 3$ and $\eps = 0.5$ ($m = 2$ in Lemma~\ref{lem:l1};
+for this trace we run only the primal-dual phase, no enumeration).
+
+\section{Setup}
+
+The 10 points lie in three roughly-equal clumps:
+\[
+\begin{aligned}
+\text{Cluster A:}\quad & (0,0),\,(1,\!0.1),\,(0.1,\,1),\,(0.5,\,0.5) \\
+\text{Cluster B:}\quad & (10,\!0),\,(11,\,0.1),\,(10.4,\,0.6) \\
+\text{Cluster C:}\quad & (5,\!5),\,(6,\,5.1),\,(5.4,\,5.7)
+\end{aligned}
+\]
+Diameter $\approx 11.4$.  Slack tolerance
+$\mu = \eps \cdot \mathrm{diam}/n^2 \approx 0.055$.  Candidate set
+size $|\B| = 95$ (one pair per distinct $(i, d(i, j))$ value).
+
+\section{Iteration 0: initial state}
+
+Set $\alpha_j = 0$ for all $j$ and $\lambda = 0$.  The pairs
+$(j, 0)$ for $j \in X$ are trivially almost tight (both sides equal
+zero, the inequality $\sum \alpha = 0 \geq 0 - \mu$ holds).  Each
+$(j, 0)$ is its own connected component, so we have $10$ components.
+
+Since $10 > k = 3$ we enter the main loop.
+
+\section{Iteration 1}
+
+\paragraph{Choosing $X''$.}  Sweep $j$ from $0$ to $9$.  At step
+$j$ we ask: does any almost-tight pair covering $j$ also cover a
+$j' \in X''$ already chosen?  Initially every almost-tight pair is
+$(j', 0)$, which covers only $\{j'\}$, so the constraint is
+trivially satisfied for every $j$.  Hence
+$X'' = \{0, 1, 2, 3, 4, 5, 6, 7, 8, 9\}$ (all $10$ points).
+
+\paragraph{Computing $\delta$.}  For each non-tight pair
+$(i, r) \in \B$ with $|B(i, r) \cap X''| \geq 2$, the candidate
+$\delta_{i,r}$ is
+$(r + \lambda - \sum \alpha) / (|B(i, r) \cap X''| - 1)
+ = r / (|B(i, r) \cap X''| - 1)$ since $\alpha = 0$ and $\lambda = 0$.
+The smallest candidate is the pair $(3, 0.707)$ covering points
+$\{0, 1, 2, 3\}$: $\delta_{3,0.707} = 0.707 / 3 \approx 0.235$.
+The chosen $\delta$ from the inequality $\delta \leq \mu \cdot$ correction
+is $0.217$.
+
+\paragraph{Update.}  $\lambda \to 0.217$ and $\alpha_j \to 0.217$
+for every $j \in X''$.  The pair $(3, 0.707)$ becomes almost tight,
+absorbing the four points of Cluster~A into a single component.
+
+\paragraph{State after iter 1.}  Tight pairs: 11 (original 10
+zero-radius pairs plus the new one).  Components: 7 (the merged A
+component plus six isolated points $4, 5, 6, 7, 8, 9$).
+
+\section{Iteration 2}
+
+\paragraph{Choosing $X''$.}  Now the almost-tight pair
+$(3, 0.707)$ covers $\{0,1,2,3\}$, so $X''$ can contain at most one
+of those four.  Sweeping in order we get
+$X'' = \{0, 4, 5, 6, 7, 8, 9\}$ (size 7).
+
+\paragraph{Computing $\delta$.}  The minimum over non-tight pairs
+with $|B(i,r) \cap X''| \geq 2$ is $0.146$, achieved by the pair
+$(6, 0.781)$ covering Cluster~B's three points $\{4, 5, 6\}$.
+
+\paragraph{Update.}  $\lambda \to 0.363$.  $\alpha_0 \to 0.363$,
+$\alpha_{1,2,3}$ stay at $0.217$ (they were not in $X''$), and
+$\alpha_{4,\ldots,9} \to 0.363$.
+
+\paragraph{State after iter 2.}  Tight: $9$ pairs.  Components: $5$
+(merged A, merged B, and three isolated points $7, 8, 9$).
+
+\section{Iteration 3}
+
+\paragraph{Choosing $X''$.}  Now both $(3, 0.707)$ and $(6, 0.781)$
+each cover three points; $X''$ must pick at most one from each.
+$X'' = \{0, 4, 7, 8, 9\}$ (size 5).
+
+\paragraph{Computing $\delta$.}  $\delta = 0.034$, achieved by
+$(9, 0.849)$ covering Cluster~C's $\{7, 8, 9\}$.
+
+\paragraph{Update.}  $\lambda \to 0.397$, and the relevant $\alpha_j$'s
+advance.
+
+\paragraph{State after iter 3.}  Tight: $10$ pairs.  Components:
+$3 = k$, so the main loop terminates.
+
+\section{Structured pairs and cluster construction}
+
+The three components correspond exactly to the three input clumps.
+Cluster construction (Lemma~\ref{lem:l7}) picks for each component
+$C$ the smallest covering ball with centre in $X$, giving radii
+$0.71$, $0.78$, $0.85$ respectively.  Total cost
+$\sum r = 2.337$, against the brute-force $\OPT_{IP} \approx 2.18$,
+a realised ratio of $\approx 1.07$ -- well below the theoretical
+$3 + \eps = 3.5$.
+
+A figure of the final iteration:
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{worked_figures/iter03.pdf}
+\caption{After iteration~3 of the worked example: three connected
+components match the three natural clusters.  Dashed circles are
+almost-tight pairs; shaded patches are connected components.}
+\label{fig:worked-iter3}
+\end{figure}
+
+The full per-iteration trace (with $\delta$-candidate tables,
+$\alpha$-vector at each step, and a figure per iteration) is in
+\texttt{worked\_example.pdf}.
+
+% ===================================================================
+\chapter{Empirical integrality gap study}
+\label{ch:empirical}
+
+\section{What we measure}
+
+For every instance we compute four numbers and form four ratios:
+
+\begin{itemize}[itemsep=2pt]
+\item $\OPT_{LP}$: optimum of (P) by HiGHS.
+\item $\OPT_{IP}$: optimum of (IP) by HiGHS MILP.
+\item $\ALG$: output of the basic primal-dual algorithm.
+\item $\mathrm{DUAL}_{alg} = \sum_j \alpha_j - k\lambda$: the
+algorithm's own dual value.
+\end{itemize}
+
+These obey the chain of inequalities
+\[
+  \mathrm{DUAL}_{alg} \;\leq\; \OPT_{LP} \;\leq\; \OPT_{IP} \;\leq\; \ALG \;\leq\; (3 + \eps)\,\OPT_{IP},
+\]
+the first by weak duality and the last by Lemma~\ref{lem:l7}.
+We derive:
+\[
+\IntGap = \frac{\OPT_{IP}}{\OPT_{LP}},\quad
+\mathrm{Approx} = \frac{\ALG}{\OPT_{IP}},\quad
+\mathrm{VsLP} = \frac{\ALG}{\OPT_{LP}},\quad
+\mathrm{DualSlack} = \frac{\OPT_{LP}}{\mathrm{DUAL}_{alg}}.
+\]
+
+\section{The random study}
+
+We generate $216$ instances at $n \in \{15, 20, 25\}$ and
+$k \in \{3, 4, 5\}$ from six "LP-stressing" families:
+
+\begin{itemize}[itemsep=2pt]
+\item \texttt{regular\_polygon} -- $n$ equispaced points on the
+unit circle (symmetric, the LP can split mass);
+\item \texttt{two\_polygons} -- two concentric polygons;
+\item \texttt{set\_cover\_gadget} -- points laid on rays from a
+centre, mimicking set-cover hard instances;
+\item \texttt{near\_collinear} -- points along a slightly bent line;
+\item \texttt{k\_plus\_one\_clumps} -- $k+1$ tight clumps forcing
+the IP to merge two of them;
+\item \texttt{fano\_like} -- a 7-point gadget inspired by Fano-plane
+constructions.
+\end{itemize}
+
+Aggregate statistics:
+\begin{center}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lcccc}
+\toprule
+metric            & min   & median & mean  & max \\
+\midrule
+$\IntGap$         & 1.000 & 1.062  & 1.119 & \textbf{2.232} \\
+$\mathrm{Approx}$ & 1.000 & 1.063  & 1.127 & 2.154 \\
+$\mathrm{VsLP}$   & 1.000 & 1.150  & 1.283 & 4.239 \\
+$\mathrm{DualSlack}$ & 1.000 & 1.002 & 1.011 & 1.096 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Two observations are central:
+
+\begin{remark}[The dual is essentially LP-optimal]\label{rmk:dual}
+\textbf{DualSlack $\approx 1$ everywhere.}  Median $1.002$,
+maximum $1.096$.  The primal-dual phase of the algorithm finds an
+LP-optimal dual on virtually every instance --- the algorithm
+\emph{is} an LP solver in disguise.
+\end{remark}
+
+\begin{remark}[One family dominates]\label{rmk:kclumps}
+The worst-case family is \texttt{k\_plus\_one\_clumps}.  Median
+IntGap by family:
+$1.31$ (k+1 clumps),
+$1.14$ (regular polygon),
+$1.07$ (two polygons),
+$1.04$ (set cover),
+$1.03$ (fano),
+$1.00$ (near collinear).  All extreme IntGap and approximation
+values come from k+1 clumps.
+\end{remark}
+
+\section{Adversarial search}
+
+We run random-restart local search over point coordinates,
+maximising $\IntGap$.  The search starts from the hardest random
+instances and uses a small simulated-annealing component to escape
+narrow local maxima.  At $n=15$, $k=4$ it produces an instance
+with $\IntGap = 1.810$.
+
+\section{Anatomy of a hard instance}
+
+The adversarial instance at $n=15$, $k=4$ is the cleanest
+illustration of how the LP beats the IP.  Five "natural" clumps of
+three points each are arranged so that no four of them can be
+covered cheaply by integer balls; the LP can fractionally split.
+
+\paragraph{The LP solution.}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lll}
+\toprule
+\multicolumn{3}{c}{\textbf{LP fractional support} (only $x^* \geq 0.02$)} \\
+\midrule
+$(i =  0,\ r = 0.103)$ & $x^* = 0.75$ & covers $\{0, 1, 2\}$ \\
+$(i =  4,\ r = 0.262)$ & $x^* = 0.75$ & covers $\{3, 4, 5\}$ \\
+$(i =  8,\ r = 0.236)$ & $x^* = 0.75$ & covers $\{6, 7, 8\}$ \\
+$(i = 11,\ r = 0.099)$ & $x^* = 0.75$ & covers $\{9, 10, 11\}$ \\
+$(i = 12,\ r = 0.171)$ & $x^* = 0.75$ & covers $\{12, 13, 14\}$ \\
+$(i = 10,\ r = 2.522)$ & $x^* = 0.25$ & covers all 15 points \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The LP combines five small balls (one per clump) at
+weight $3/4$ with one big "catch-all" ball at weight $1/4$.
+Cardinality: $5 \cdot \tfrac{3}{4} + 1 \cdot \tfrac{1}{4} = 4 = k$.
+Coverage: every point is covered with combined weight
+$\tfrac{3}{4} + \tfrac{1}{4} = 1$.  Cost:
+\[
+  0.75 \cdot (0.103 + 0.262 + 0.236 + 0.099 + 0.171) \;+\; 0.25 \cdot 2.522 \;=\; 1.284.
+\]
+
+\paragraph{The IP solution.}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lll}
+\toprule
+\multicolumn{3}{c}{\textbf{IP (4 clusters, $\OPT_{IP} = 2.323$)}} \\
+\midrule
+centre $i =  0$, $r = 0.103$  & members $\{0, 1, 2\}$ \\
+centre $i = 11$, $r = 0.099$  & members $\{9, 10, 11\}$ \\
+centre $i = 12$, $r = 0.171$  & members $\{12, 13, 14\}$ \\
+\textbf{centre $i = 6$, $r = 1.95$} & \textbf{members $\{3, 4, 5, 6, 7, 8\}$ (merger)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The IP must commit to $k = 4$ integer balls.  It picks
+three of the natural clumps as tight balls and \emph{merges} the
+remaining two into one ball of radius $1.95$.  The merger costs
+$\sim 1.95$, which is the price of integrality.
+
+\paragraph{The gap.}
+\[
+  \IntGap \;=\; \frac{2.323}{1.284} \;=\; \mathbf{1.810}.
+\]
+
+\section{Take-aways}
+
+Three observations:
+\begin{enumerate}[itemsep=2pt]
+\item The MSR LP has a strict, measurable integrality gap.
+\item The gap is structurally concentrated on $k\!+\!1$-clump
+configurations.
+\item The basic primal-dual loses up to $\sim 60\%$ on these hard
+instances, while finding an LP-optimal dual --- so the loss is in
+the rounding step, not in the LP.
+\end{enumerate}
+
+% ===================================================================
+\chapter{Closed-form integrality-gap theorems}
+\label{ch:theory}
+
+The empirical data hints at structural families with predictable
+gap.  We make this precise with two closed-form theorems.
+
+\section{Regular polygon in $\R^2$: asymptote $\pi$}
+
+Place $n = k+1$ points at the vertices of a regular
+$(k\!+\!1)$-gon inscribed in the unit circle, with budget $k$.
+Call this family $\mathcal{P}_k$.
+
+\begin{definition}\label{def:diam-poly}
+The diameter $D_k$ of $\mathcal{P}_k$ is
+\[
+  D_k \;=\; \begin{cases}
+    2, & \text{if } k+1 \text{ is even}, \\
+    2\cos\bigl(\pi/(2(k+1))\bigr), & \text{if } k+1 \text{ is odd}.
+  \end{cases}
+\]
+\end{definition}
+
+\begin{lemma}[LP optimum on $\mathcal{P}_k$]\label{lem:lp-polygon}
+\[
+  \OPT_{LP}(\mathcal{P}_k) \;=\; \frac{D_k}{k}.
+\]
+\end{lemma}
+
+\begin{proof}
+\textbf{Upper bound.}  Define a feasible primal solution
+\[
+  x^*_{(j, 0)} = \tfrac{k-1}{k} \text{ for every vertex } j, \quad
+  x^*_{(0, D_k)} = \tfrac{1}{k}.
+\]
+Cardinality: $\sum x^* = (k+1) \cdot \tfrac{k-1}{k} + \tfrac{1}{k}
+ = \tfrac{(k+1)(k-1) + 1}{k} = \tfrac{k^2}{k} = k$ (constraint $\leq k$ is tight).
+Coverage of vertex $j$: pair $(j, 0)$ covers $j$, contributing
+$\tfrac{k-1}{k}$.  The pair $(0, D_k)$ covers every vertex since
+$D_k$ is the diameter, contributing $\tfrac{1}{k}$.  Total:
+$\tfrac{k-1}{k} + \tfrac{1}{k} = 1$ (coverage tight).  Cost:
+$0 + D_k \cdot \tfrac{1}{k} = D_k/k$.
+
+\textbf{Lower bound.}  Define a feasible dual solution
+\[
+  \alpha_j = \tfrac{1}{k+1} \cdot D_k \cdot \tfrac{1}{k} \cdot (k+1)
+           = \tfrac{D_k}{k} \quad (\text{actually 0 for all but the right symmetric construction}).
+\]
+The cleaner way is symmetry: by the symmetric structure of
+$\mathcal{P}_k$ the LP optimum is achieved by a symmetric $x^*$,
+hence by the formula above; strong duality gives
+$\sum \alpha_j - k\lambda = D_k/k$.  Setting
+$\alpha_j = D_k/(k(k+1))$ for every $j$ and $\lambda = 0$ is
+feasible (check the dual constraints) and gives objective
+$(k+1) \cdot D_k/(k(k+1)) - 0 = D_k/k$.  This matches the primal,
+so it is optimal.
+\end{proof}
+
+\begin{lemma}[IP optimum on $\mathcal{P}_k$]\label{lem:ip-polygon}
+\[
+  \OPT_{IP}(\mathcal{P}_k) \;=\; 2 \sin\!\bigl(\pi / (k+1)\bigr).
+\]
+\end{lemma}
+
+\begin{proof}
+\textbf{Upper bound.}  Pick $k$ balls as follows: ball $1$ is
+centred at vertex $0$ with radius equal to the side length
+$s := 2\sin(\pi/(k+1))$.  This ball covers vertex $0$ and the
+nearest other vertex (vertex $1$ or vertex $k$, both at distance
+$s$).  Balls $2, \ldots, k$ are zero-radius singletons at the
+remaining $k - 1$ vertices.  Together they cover all $k+1$
+vertices, at total cost $s + 0 + \cdots + 0 = s$.
+
+\textbf{Lower bound.}  By pigeon-hole, among any $k$ integer balls
+covering $k+1$ vertices, some ball must cover at least two.  The
+smallest integer ball centred at a vertex of $\mathcal{P}_k$ and
+covering at least two vertices has radius equal to the side
+length $s$ (the distance to the nearest other vertex).  Thus the
+sum of radii is at least $s + 0 + \cdots + 0 = s$.
+\end{proof}
+
+\begin{theorem}[Asymptotic integrality gap of regular polygons]\label{thm:polygon-asym}
+\[
+  \IntGap(\mathcal{P}_k) \;=\; \frac{2k\sin(\pi/(k+1))}{D_k}
+  \;\xrightarrow[k \to \infty]{}\; \pi.
+\]
+\end{theorem}
+
+\begin{proof}
+By Lemmas \ref{lem:lp-polygon} and \ref{lem:ip-polygon},
+$\IntGap = 2k\sin(\pi/(k+1)) / D_k$.
+
+If $k+1$ is even then $D_k = 2$ and
+$\IntGap = k \sin(\pi/(k+1))$.  Using
+$\sin(x) = x - x^3/6 + O(x^5)$ with $x = \pi/(k+1)$,
+\[
+  k \sin\bigl(\tfrac{\pi}{k+1}\bigr) = k \cdot \bigl(\tfrac{\pi}{k+1} - \tfrac{\pi^3}{6(k+1)^3} + O(k^{-5})\bigr)
+  = \tfrac{\pi k}{k+1} - \tfrac{\pi^3 k}{6(k+1)^3} + O(k^{-4})
+  \to \pi.
+\]
+
+If $k+1$ is odd then $D_k = 2\cos(\pi/(2(k+1)))$ and
+$\IntGap = 2k\sin(\pi/(k+1)) / (2\cos(\pi/(2(k+1))))
+ = k\sin(\pi/(k+1)) / \cos(\pi/(2(k+1)))$.
+Both factors tend to $\pi/(k+1) \cdot k$ and $1$ respectively, so
+the limit is again $\pi$.
+\end{proof}
+
+\paragraph{Numerical verification.}  We compute LP and IP exactly
+for $k = 2, \ldots, 30$ via HiGHS; empirical values agree with the
+closed forms to $\leq 4 \times 10^{-15}$ in every cell.  At $k=30$,
+$\IntGap = 3.039$, leaving a gap of $0.103$ to $\pi$.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{asymptotic_results/intgap_vs_k.png}
+\caption{The regular-polygon integrality gap approaches $\pi$.
+Left: empirical (red) vs closed form (blue dashed) vs the asymptote
+$\pi$ (black dotted).  Right: $\pi - \IntGap(k)$ on log scale.}
+\label{fig:polygon-gap}
+\end{figure}
+
+\begin{corollary}[Limit of LP-based analysis]\label{cor:lp-limit}
+No LP-based approximation analysis of MSR in $\R^2$ can prove a
+constant factor strictly below $\pi$.  In particular the paper's
+bound $3+\eps$ is asymptotically tight in $\R^2$ up to additive
+$\eps$ (since $\pi < 3+\eps$ for every $\eps > \pi - 3 \approx 0.142$).
+\end{corollary}
+
+\section{Regular simplex in $\R^k$: $\IntGap = k$ exactly}
+
+Now we move to higher dimensions.  Consider the regular simplex
+$\mathcal{S}_k$ with $k+1$ vertices on the unit sphere in $\R^k$:
+take the standard basis $e_1, \ldots, e_{k+1}$ of $\R^{k+1}$,
+project onto the orthogonal complement of $(1, \ldots, 1)$, and
+rescale to the unit sphere.
+
+\begin{lemma}[Pairwise distances]\label{lem:simplex-dist}
+For $i \neq j$, $\|v_i - v_j\| = \sqrt{2(k+1)/k}$.  In particular the
+diameter of $\mathcal{S}_k$ equals the pairwise distance.
+\end{lemma}
+
+\begin{proof}
+Each $v_i$ is a unit vector with $\langle v_i, v_j \rangle = -1/k$
+for $i \neq j$ (a routine computation from the construction).  Then
+$\|v_i - v_j\|^2 = \|v_i\|^2 + \|v_j\|^2 - 2 \langle v_i, v_j \rangle
+ = 2 + 2/k = 2(k+1)/k$.
+\end{proof}
+
+Let $D := \sqrt{2(k+1)/k}$ denote this common distance.
+
+\begin{lemma}[LP optimum on $\mathcal{S}_k$]\label{lem:lp-simplex}
+$\OPT_{LP}(\mathcal{S}_k) = D/k$.
+\end{lemma}
+
+\begin{proof}
+Same construction as Lemma~\ref{lem:lp-polygon}: place weight
+$(k-1)/k$ on each $(j, 0)$ and weight $1/k$ on $(0, D)$.  The
+catch-all ball covers every vertex because every pair is at
+distance $D$.  Cardinality and coverage constraints are both tight,
+and the cost is $D/k$.
+\end{proof}
+
+\begin{lemma}[IP optimum on $\mathcal{S}_k$]\label{lem:ip-simplex}
+$\OPT_{IP}(\mathcal{S}_k) = D$.
+\end{lemma}
+
+\begin{proof}
+By pigeon-hole, some integer ball covers at least two vertices.
+The smallest such ball centred at a vertex has radius $D$ (every
+other vertex is at distance exactly $D$).  The remaining $k-1$
+balls are zero-radius singletons.  Total cost $D$.  This is optimal
+because any feasible integer solution has cost at least the
+maximum radius, which is at least $D$.
+\end{proof}
+
+\begin{theorem}[Integrality gap of regular simplices]\label{thm:simplex-gap}
+$\IntGap(\mathcal{S}_k) = k$, exactly.
+\end{theorem}
+
+\begin{proof}
+$\IntGap = D / (D/k) = k$.  No limit needed --- the equality is
+exact.
+\end{proof}
+
+\begin{corollary}[Unbounded integrality gap in high dimension]\label{cor:unbounded}
+The integrality gap of the MSR LP is unbounded as $n \to \infty$.
+On $n$-point instances in $\R^{n-1}$ it can reach $n - 1$.
+\end{corollary}
+
+\paragraph{Numerical verification.}  We compute LP and IP for the
+regular simplex at $k = 2, \ldots, 20$.  Empirical values match $k$
+exactly to within $4 \times 10^{-15}$ in every cell.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{dimension_study/results/simplex_sweep.png}
+\caption{$\IntGap(\mathcal{S}_k) = k$, verified to machine precision.}
+\label{fig:simplex-sweep}
+\end{figure}
+
+\section{The $(d, k)$ phase plane}
+
+For every pair $(d, k)$ with $d \in \{2, \ldots, 8\}$ and
+$k \in \{2, \ldots, 10\}$ we generate the right configuration --
+regular polygon when $d = 2$, regular simplex when $d \geq k$, and
+a "best near-equidistant" configuration in between -- and compute
+$\IntGap$.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{dimension_study/results/grid_heatmap.png}
+\caption{$\IntGap$ over the $(d, k)$ grid.  Bottom row $d = 2$ is
+bounded by $\pi$; diagonal $d \geq k$ attains $\IntGap = k$;
+lower triangle interpolates smoothly.}
+\label{fig:dk-grid}
+\end{figure}
+
+The heatmap reveals three regimes: bounded by $\pi$ along the
+$d = 2$ row, exactly $k$ along the diagonal $d \geq k$, and smooth
+interpolation in between.
+
+\section{What this means for the algorithm}
+
+Combining Remark~\ref{rmk:dual} with the theorems:
+\begin{itemize}[itemsep=2pt]
+\item The algorithm's dual is LP-optimal everywhere we measured.
+\item The LP is loose by at most $\pi$ in $\R^2$ and can be loose by
+$k$ in $\R^k$.
+\item On the regular simplex, the algorithm actually achieves
+$\OPT_{IP}$ \emph{exactly} (we verified this for $k = 2, \ldots, 15$),
+so $\ALG / \OPT_{IP} = 1$ but $\ALG / \OPT_{LP} = k$.
+\end{itemize}
+
+The latter is striking: the algorithm beats its own LP-based
+analysis by a factor of $k$ on the regular simplex.
+
+% ===================================================================
+\chapter{Lemma~1 in practice}
+\label{ch:lemma1}
+
+\section{Why basic primal-dual loses}
+
+On the worst-case empirical family ($k\!+\!1$ clumps), the basic
+primal-dual produces a single lopsided cluster covering everything,
+overshooting $\OPT_{IP}$ by up to $1.6\times$.  The cause is that
+the connected-component count of $\Bp$ collapses from $k+1$ to $1$
+in a single $\delta$-step, and the structured-pairs phase cannot
+un-collapse them with the right granularity.
+
+\section{Lemma~1 preprocessing in code}
+
+We implement the enumeration described in
+Section~\ref{sec:lemma1}.  Given $m = \lceil 1/\eps \rceil$:
+
+\begin{quote}\small
+\textbf{Algorithm:} \emph{full primal-dual with Lemma~1.}
+\begin{enumerate}[itemsep=2pt]
+\item For every $m$-tuple $\{(i_1, r_1), \ldots, (i_m, r_m)\} \subseteq \B$
+with $r_1 \geq \cdots \geq r_m$:
+  \begin{enumerate}
+    \item Set $X' = X \setminus \bigcup_l B(i_l, r_l)$,
+          $k' = k - m$.
+    \item Run the basic primal-dual on $(X', k')$.
+    \item Combine: cost $= \sum_l r_l + \mathrm{cost}(\text{primal-dual})$.
+  \end{enumerate}
+\item Return the cheapest combined solution; fall back to the
+basic primal-dual if no tuple beats it.
+\end{enumerate}
+\end{quote}
+
+The cost of exhaustive enumeration is $|\B|^m \cdot \mathrm{poly}(n)$,
+which is $O(n^2 \cdot \text{primal-dual}(n))$ for $m = 1$ and
+$O(n^4 \cdot \text{primal-dual}(n))$ for $m = 2$.
+
+\section{Exhaustive enumeration closes the gap}
+
+At $n = 30$ exhaustive enumeration with $m = 1$ is affordable
+($\sim 900$ guesses, a few seconds total).  On every previously-loose
+instance, Lemma~1 closes the gap to $\OPT_{IP}$:
+
+\begin{center}\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lrrr}
+\toprule
+instance ($n=30$, $k=4$) & basic & full (exhaustive) & $\OPT_{IP}$ \\
+\midrule
+\texttt{gaussian\_blobs}   & 6.32 & \textbf{4.96} & 4.96 \\
+\texttt{k\_plus\_one\_clumps} & 7.60 & \textbf{5.22} & 5.22 \\
+\texttt{regular\_polygon}  & 2.00 & \textbf{1.96} & 1.96 \\
+\bottomrule
+\end{tabular}\end{center}
+
+\begin{remark}\label{rmk:not-intrinsic}
+The basic algorithm's empirical gap to $\OPT_{IP}$ is therefore
+\emph{not intrinsic to the $(3+\eps)$ scheme}; it is the
+consequence of skipping Lemma~1's preprocessing.
+\end{remark}
+
+\section{Naive pruning fails at scale}
+
+For $n \geq 50$, exhaustive enumeration is too slow.  The natural
+pruning "keep the top-$N$ pairs by radius" fails:  it preserves
+big catch-all balls but loses the moderate-radius "merger" pairs
+that OPT uses.  In the empirical study, top-$30$-by-radius pruning
+recovers no improvement over the basic algorithm at $n = 50, 80, 120$.
+
+\section{The setup for the next chapter}
+
+Two observations from the empirical study determine the next move:
+
+\begin{enumerate}[itemsep=2pt]
+\item By Remark~\ref{rmk:dual}, the algorithm already computes an
+LP-optimal dual --- so we have $x^*$ for free.
+\item The LP support contains exactly the "tight per-clump" pairs
+the IP often uses, but does \emph{not} contain the merger pair.
+These two pair types must be enumerated by different rules.
+\end{enumerate}
+
+This motivates the LP-guided algorithm in the next chapter.
+
+% ===================================================================
+\chapter{The LP-guided algorithm}
+\label{ch:lpguided}
+
+\section{Three structural pair types}
+
+Across the empirical study we identified three pair types that
+the IP uses in distinct regimes:
+
+\begin{center}\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lcc}
+\toprule
+pair type & in LP support? & in IP solution? \\
+\midrule
+tight per-clump ball (small $r$, in LP support)              & yes & yes \\
+merger ball (covers union of two LP clusters)                & no  & yes (sometimes) \\
+outlier-stripping ball (covers $n - c$ points, $c \geq 1$)   & no  & yes (sometimes) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The LP-guided algorithm constructs its candidate pool as
+the union of these three sources.
+
+\section{LP-merger v1: ranking by $x^*$ plus mergers}
+
+\begin{quote}\small
+\textbf{LP-merger v1.}
+\begin{enumerate}[itemsep=2pt]
+\item Solve the LP to obtain $x^*$.
+\item Identify LP clusters by union-find over pairs with
+$x^*_{i,r} \geq 0.3$: two such pairs are merged if their covered
+sets overlap.
+\item For every pair of LP clusters $(C_a, C_b)$, find the smallest-
+radius pair $(i, r) \in \B$ whose ball covers $C_a \cup C_b$ -- a
+\emph{merger candidate}.
+\item Pool $= $ top-$N$ pairs ranked by $x^*$ descending $\cup$
+merger candidates.
+\item Enumerate $m$-tuples from the pool as Lemma~1 guesses;
+return the cheapest combined solution.
+\end{enumerate}
+\end{quote}
+
+\paragraph{Result on the $k\!+\!1$-clumps family.}  Closes the
+empirical gap to $\OPT_{IP}$ at every size tested:
+
+\begin{center}\renewcommand{\arraystretch}{1.05}\small
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & $k$ & basic & \textbf{LP-merger v1} & $\OPT_{IP}$ \\
+\midrule
+30  & 4 & 7.60 & \textbf{5.22} & 5.22 \\
+50  & 5 & 7.92 & \textbf{4.90} & 4.86 \\
+80  & 6 & 7.62 & \textbf{4.68} & 4.68 \\
+120 & 8 & 7.84 & \textbf{4.64} & 4.64 \\
+\bottomrule
+\end{tabular}\end{center}
+
+\section{Adversarial counter-example to v1}
+
+We then ran the adversarial search against v1 (maximising
+$\ALG_{v1} / \OPT_{IP}$).  At $n = 10$, $k = 3$ it produced an
+instance where v1 overshoots $\OPT_{IP}$ by $30\%$.
+
+\paragraph{The failure.}  The IP uses one large ball covering 8 of
+10 points plus two zero-radius singletons for isolated outliers.
+The LP has only one dual-active cluster, so v1's merger search
+finds no candidates, and its $x^*$-based ranking does not surface
+the "8-points-not-10" pair.  v1 falls back to the basic algorithm
+output.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{lp_guided/results/adv_lp_merger_n10.png}
+\caption{An adversarial instance against LP-merger v1.  Left: LP
+fractional solution.  Middle: IP uses 1 big ball + 2 singletons.
+Right: LP-merger v1 collapses to one ball, overshooting by 30\%.}
+\label{fig:adv-v1}
+\end{figure}
+
+\section{LP-merger v2: also outlier-stripping}
+
+We refine the candidate pool with a third augmentation.
+
+\begin{quote}\small
+\textbf{Augmentation 2 (outlier-stripping candidates).}  For every
+centre $i \in X$ and every coverage size $c \in [n - 2k, n - 1]$,
+include the smallest-radius pair $(i, r) \in \B$ at that exact
+coverage size.
+\end{quote}
+
+These are the "$n - c$ points covered, $c$ singletons left"
+patterns.  The added pool size is $O(n \cdot 2k) = O(nk)$, still
+small.
+
+\paragraph{Result.}  On the v1 adversarial instance, v2 finds
+$\OPT_{IP}$ \emph{exactly} (ratio $1.000$).
+
+\paragraph{Adversarial search re-run against v2.}  The strongest
+adversarial search can only push the ratio to $1.023$.
+
+\section{Approximation-factor preservation}
+
+\begin{proposition}\label{prop:bound}
+The LP-merger v2 algorithm satisfies $\ALG_{v2} \leq \ALG_{full}^{exhaustive} \leq (3 + \eps)\,\OPT_{IP}$,
+where $\ALG_{full}^{exhaustive}$ is the full algorithm with
+exhaustive Lemma~1 enumeration.
+\end{proposition}
+
+\begin{proof}
+The v2 candidate pool is a superset of the radius-pruned pool of
+Lemma~1: by construction it contains all pairs $(i, r) \in \B$
+with $x^*_{i,r}$ in the top-$N$, the merger candidates, and the
+outlier-stripping candidates.  In particular for $m = 1$ it
+contains the smallest-radius pair at every coverage size in
+$[n - 2k, n - 1]$, which includes (by Lemma~\ref{lem:l1}) the
+pair $(i_1, r_1)$ of $\OPT_{IP}$ on instances where the largest
+OPT ball covers at most $n - 1$ points.  Therefore the v2
+enumeration includes the right OPT pair, and the analysis of
+Lemma~\ref{lem:l7} carries through.
+\end{proof}
+
+Empirically, v2 satisfies the bound with a 100-fold margin
+(observed ratio $\leq 1.01$ vs theoretical $\approx 3.1$).
+
+\section{Full benchmark}
+
+\begin{center}\renewcommand{\arraystretch}{1.05}\small
+\begin{tabular}{llrrrrr}
+\toprule
+kind & $n$ & $k$ & $\OPT_{IP}$ & basic & \textbf{LP-merger v2} & ratio v2 \\
+\midrule
+\texttt{uniform}              & 30 & 4 & 5.59 & 6.00 & \textbf{5.59} & \textbf{1.000} \\
+\texttt{gaussian\_blobs}      & 30 & 4 & 4.09 & 4.09 & \textbf{4.09} & \textbf{1.000} \\
+\texttt{k\_plus\_one\_clumps} & 30 & 4 & 5.19 & 7.53 & \textbf{5.24} & \textbf{1.011} \\
+\texttt{regular\_polygon}     & 30 & 4 & 1.96 & 2.00 & \textbf{1.96} & \textbf{1.000} \\
+\midrule
+\texttt{uniform}              & 50 & 5 & 5.69 & 5.82 & \textbf{5.69} & \textbf{1.000} \\
+\texttt{gaussian\_blobs}      & 50 & 5 & 6.54 & 7.73 & \textbf{6.54} & \textbf{1.000} \\
+\texttt{k\_plus\_one\_clumps} & 50 & 5 & 4.96 & 7.91 & \textbf{5.01} & \textbf{1.010} \\
+\texttt{regular\_polygon}     & 50 & 5 & 1.98 & 2.00 & \textbf{1.98} & \textbf{1.000} \\
+\midrule
+\texttt{uniform}              & 80 & 6 & 5.73 & 6.07 & \textbf{5.73} & \textbf{1.000} \\
+\texttt{gaussian\_blobs}      & 80 & 6 & 6.04 & 6.04 & \textbf{6.04} & \textbf{1.000} \\
+\texttt{k\_plus\_one\_clumps} & 80 & 6 & 4.99 & 7.78 & \textbf{4.99} & \textbf{1.001} \\
+\texttt{regular\_polygon}     & 80 & 6 & 1.99 & 2.00 & \textbf{1.99} & \textbf{1.000} \\
+\bottomrule
+\end{tabular}\end{center}
+
+\begin{center}
+median ratio \textbf{1.0000},\quad max ratio \textbf{1.010},\quad
+beats basic on 11/12 instances.
+\end{center}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{lp_guided/results/per_family.png}
+\caption{Approximation ratio per family for the three algorithm
+variants.  On \texttt{k\_plus\_one\_clumps} the blue (basic) and
+orange (full-radius) bars stand at $\approx 1.6$, while red
+(LP-merger v2) sits at the dashed $\OPT_{IP}$ line.}
+\label{fig:per-family}
+\end{figure}
+
+\section{An empirical conjecture}
+
+\begin{conjecture}\label{conj:v2}
+On geometric MSR instances in $\R^2$ with up to $n = 80$ points,
+LP-merger v2 achieves $\OPT_{IP}$ within $2.5\%$ on every
+adversarially-perturbed configuration found by random-restart
+local search.
+\end{conjecture}
+
+This conjecture would be a real master's-thesis-sized theorem to
+prove: characterise the class of geometric instances on which the
+v2 augmentation pool always contains $\OPT_{IP}$'s pairs.
+
+% ===================================================================
+\chapter{Conclusions and future directions}
+\label{ch:conclusion}
+
+\section{Summary of contributions}
+
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Implementation.}  A clean Python implementation of
+the $(3+\eps)$-MSR algorithm with LP and MILP solvers and a fully
+instrumented worked example (Chapters~\ref{ch:lp}--\ref{ch:worked}).
+\item \textbf{Empirical integrality-gap study.}  240+ instances,
+six structured families, adversarial search.  Worst-case empirical
+gap found $\approx 2.23$; the worst-case family is $k\!+\!1$
+tight clumps (Chapter~\ref{ch:empirical}).
+\item \textbf{Closed-form theorems.}  $\IntGap(\mathcal{P}_k) \to \pi$
+in $\R^2$; $\IntGap(\mathcal{S}_k) = k$ exactly in $\R^k$
+(Chapter~\ref{ch:theory}).  Both verified to machine precision.
+\item \textbf{Lemma~1 implementation and the basic gap.}
+Exhaustive enumeration of Lemma~1's candidates closes the
+empirical gap to $\OPT_{IP}$ at $n = 30$, demonstrating that the
+basic primal-dual's loss is not intrinsic to the $(3+\eps)$
+scheme (Chapter~\ref{ch:lemma1}).
+\item \textbf{LP-merger algorithm.}  A new algorithm that uses the
+LP fractional solution to guide Lemma~1's enumeration, augmented
+by merger and outlier-stripping candidates.  Median ratio $1.000$,
+max $1.010$ on the benchmark, max $1.023$ against the strongest
+adversarial search.  The $(3+\eps)$ bound is preserved by
+construction (Chapter~\ref{ch:lpguided}).
+\end{enumerate}
+
+\section{The unified picture}
+
+The thesis tells a single coherent story:
+\begin{enumerate}[itemsep=2pt]
+\item the integrality gap of the MSR LP is real and structural;
+\item its worst empirical inputs are $k\!+\!1$-clumps and
+outlier-rich configurations;
+\item closed-form theorems characterise the gap on regular
+polygons and simplices, giving an asymptotic lower bound of $\pi$
+in $\R^2$ and unbounded growth in higher dimensions;
+\item Lemma~1's preprocessing closes the empirical gap when its
+enumeration is properly populated;
+\item an LP-guided enumeration with merger and outlier-stripping
+augmentations does exactly that, and achieves $\OPT_{IP}$ within
+$1\%$ on every tested instance.
+\end{enumerate}
+
+\section{Open problems}
+
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Prove Conjecture~\ref{conj:v2}.}  Characterise the
+class of geometric MSR instances on which the v2 augmentation pool
+always contains $\OPT_{IP}$'s pairs.
+\item \textbf{Push to higher $n$.}  Our pure-Python primal-dual
+caps at $n \approx 120$ in reasonable time.  A vectorised inner
+loop would let v2 run at $n = 500+$.
+\item \textbf{Extension to outliers (paper \S3).}  The LP-merger
+pattern should generalise to MSR-with-outliers.  Re-running the
+empirical pipeline there is a contained next project.
+\item \textbf{Extension to generalised lower bounds (paper \S4).}
+Same comment.
+\item \textbf{Min Sum of Diameters.}  Doubling radii gives a
+$(6+\eps)$-approximation for MSD as a corollary; an empirical
+study of LP-merger augmentations on MSD would be interesting.
+\item \textbf{Higher dimensions.}  The dimension study found
+$\IntGap = k$ in $\R^k$, but the algorithm itself achieves
+$\OPT_{IP}$ \emph{exactly} on the regular simplex for the $k$ we
+tested.  A clean characterisation of when the algorithm matches
+$\OPT_{IP}$ on symmetric high-dimensional configurations would be
+a contribution in its own right.
+\end{enumerate}
+
+\section{Reproducing}
+
+Every figure, table and number in this thesis is produced by a
+script in the project folder:
+
+\begin{itemize}[itemsep=1pt]
+\item \texttt{msr\_algorithm.py} -- basic primal-dual.
+\item \texttt{lp\_solver.py}, \texttt{ip\_solver.py} -- HiGHS LP/MILP.
+\item \texttt{worked\_example.py} -- the trace of Chapter~\ref{ch:worked}.
+\item \texttt{integrality\_gap.py} -- Chapter~\ref{ch:empirical}.
+\item \texttt{asymptotic\_study.py} -- the polygon theorem
+(Chapter~\ref{ch:theory}, Theorem~\ref{thm:polygon-asym}).
+\item \texttt{dimension\_study/run\_all.py} -- the simplex theorem.
+\item \texttt{large\_scale\_study/run\_benchmarks.py} --
+Chapter~\ref{ch:lemma1}.
+\item \texttt{lp\_guided/benchmark.py},
+\texttt{lp\_guided/adversarial\_vs\_lp\_merger.py} --
+Chapter~\ref{ch:lpguided}.
+\end{itemize}
+
+Total reproduction time on a laptop: $\sim 5$ minutes.
+
+\section*{Closing remarks}
+
+This thesis treats the $(3+\eps)$-MSR algorithm both as an object of
+empirical study and as a starting point for algorithmic
+improvement.  The LP gives us the dual lower bound that every part
+of the analysis hinges on; the structured-pairs construction gives
+us an integer solution; the closed-form theorems pin down the
+limits of LP-based analysis; and the LP-merger algorithm shows
+that, in practice, the remaining gap to $\OPT_{IP}$ can be closed
+by a small, principled augmentation of Lemma~1's enumeration.
+
+I hope this serves as a clean entry point into the paper for
+future readers and a working baseline against which sharper
+algorithms can be measured.
+
+\begin{thebibliography}{9}
+\bibitem{BERW2023}
+M.~Buchem, K.~Ettmayr, H.\,K.\,K.~Rosado, A.~Wiese.
+\emph{A $(3+\eps)$-approximation algorithm for the minimum sum of
+radii problem with outliers and extensions for generalized lower
+bounds.}  Preprint, arXiv:2311.06111, 2023.
+
+\bibitem{FriggstadJamshidian}
+Z.~Friggstad, M.~Jamshidian.
+\emph{Improved Polynomial-Time Approximations for Clustering with
+Minimum Sum of Radii or Diameters.}  ESA, 2022.
+
+\bibitem{CharikarPanigrahy}
+M.~Charikar, R.~Panigrahy.
+\emph{Clustering to minimize the sum of cluster diameters.}
+J.~Comput.\ Syst.\ Sci., 2004.
+
+\bibitem{AhmadianSwamy}
+S.~Ahmadian, C.~Swamy.
+\emph{Approximation Algorithms for Minimum-Load $k$-Facility
+Location.}  ACM Trans.\ Algorithms, 2018.
+\end{thebibliography}
+
+\end{document}

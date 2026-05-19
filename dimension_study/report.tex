@@ -1,0 +1,304 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,array}
+\usepackage{graphicx,xcolor,hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\OPT}{\mathrm{OPT}}
+\newcommand{\ALG}{\mathrm{ALG}}
+\newcommand{\IntGap}{\mathrm{IntGap}}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+
+\title{Dimension dependence of the MSR LP integrality gap\\
+  \large An empirical and analytical study across $\R^d$, $d = 2,\ldots,20$}
+\author{Companion to the (3+$\varepsilon$)-MSR thesis project}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Summary of results}
+
+We extend the planar integrality-gap analysis (where $\IntGap \to \pi$
+for the regular polygon) to arbitrary ambient dimension $d$.  The
+following four results come out of the data:
+
+\begin{enumerate}
+\item \textbf{Closed form for the regular simplex.}  In $\R^k$, the
+regular simplex with $k+1$ equidistant vertices has integrality gap
+exactly~$k$:
+\[
+\IntGap(\text{simplex}_k) \;=\; \frac{\OPT_{IP}}{\OPT_{LP}} \;=\; k.
+\]
+Verified empirically to machine precision for $k = 2, \ldots, 20$.
+
+\item \textbf{Unbounded integrality gap.}  As a corollary, the
+integrality gap of the MSR LP in unrestricted dimension is unbounded
+in $n$: it grows at least linearly with the cluster budget $k$.
+
+\item \textbf{The (d, k) phase plane.}  For every pair $(d, k)$ with
+$2 \leq d \leq 8$ and $2 \leq k \leq 10$ we tabulate the empirical
+integrality gap.  The gap is bounded by $\pi$ along the row $d=2$,
+saturates to $k$ along the diagonal $d=k$, and interpolates smoothly
+in between.
+
+\item \textbf{The algorithm beats its own bound.}  On the regular
+simplex the (3+$\varepsilon$)-MSR algorithm reproduces $\OPT_{IP}$
+exactly: $\ALG / \OPT_{IP} = 1.000$ for $k = 2, \ldots, 15$.  In
+particular $\ALG / \OPT_{LP} = k$, growing with $k$ -- the algorithm
+is much better than the LP-based analysis can hope to prove.
+\end{enumerate}
+
+The implication of (1) and (4) together: \emph{the algorithm finds
+integer solutions of cost~$\OPT_{IP}$, even though the LP lower bound
+is a factor~$k$ smaller.}  Any LP-based proof of an approximation
+ratio $< k$ on these instances is necessarily incomplete; the (3+$\varepsilon$)
+proof must use additional structure (the structured-pairs construction,
+Lemma~1 of the paper).
+
+\section{The regular simplex closed form}
+
+\paragraph{Construction.}  Let $v_1, \ldots, v_{k+1}$ be the standard
+basis of $\R^{k+1}$.  Centering and projecting to the hyperplane
+$\sum x_i = 0$ yields $k+1$ unit vectors with pairwise inner product
+$\langle v_i, v_j\rangle = -1/k$.  These are the vertices of a
+regular simplex on the unit sphere in $\R^k$.
+
+\paragraph{Pairwise distance.}  For $i \neq j$,
+\[
+\|v_i - v_j\|^2 \;=\; 2 - 2\,\langle v_i, v_j\rangle
+                \;=\; 2 + \tfrac{2}{k}
+                \;=\; \tfrac{2(k+1)}{k}.
+\]
+Every pair is at the same distance $D_k = \sqrt{2(k+1)/k}$, so the
+diameter equals every other inter-vertex distance.
+
+\begin{lemma}[LP optimum on the simplex]\label{lem:lp-simplex}
+$\OPT_{LP}(\mathrm{simplex}_k) = D_k / k$.
+\end{lemma}
+
+\begin{proof}[Sketch]
+Set $x^*_{(j, 0)} = (k-1)/k$ for every vertex and
+$x^*_{(0, D_k)} = 1/k$.  Cardinality: $(k+1)(k-1)/k + 1/k = k$.
+Coverage at vertex $j$: $(k-1)/k + 1/k = 1$ (the catch-all ball
+covers every vertex since every pairwise distance equals~$D_k$).
+Cost: $0 + D_k/k$.
+\end{proof}
+
+\begin{lemma}[IP optimum on the simplex]\label{lem:ip-simplex}
+$\OPT_{IP}(\mathrm{simplex}_k) = D_k$.
+\end{lemma}
+
+\begin{proof}[Sketch]
+Pigeon-hole: among any $k$ integer balls covering all $k+1$ vertices,
+some ball covers two vertices, and the smallest such ball has
+radius~$D_k$ (the side length).  The remaining $k-1$ balls are
+zero-radius singletons.
+\end{proof}
+
+\begin{theorem}[Integrality gap on the simplex]\label{thm:simplex-gap}
+$\IntGap(\mathrm{simplex}_k) = k$.
+\end{theorem}
+
+\begin{proof}
+By Lemmas~\ref{lem:lp-simplex}--\ref{lem:ip-simplex},
+$\IntGap = D_k / (D_k/k) = k$.
+\end{proof}
+
+\begin{corollary}\label{cor:unbounded}
+The integrality gap of the MSR LP is unbounded in unrestricted
+ambient dimension.  Specifically, on $n$-point instances in $\R^{n-1}$
+the gap can be as large as $n-1$.
+\end{corollary}
+
+This contrasts sharply with the planar case, where $\IntGap \leq \pi$
+on the regular polygon.  The asymptote depends on dimension.
+
+\section{Empirical verification}
+
+We solve LP and MILP on the regular simplex for $k = 2, \ldots, 20$
+in ambient dimension $d = k$.  The closed-form and empirical values
+agree to machine precision (max error $< 4 \times 10^{-15}$).
+
+\begin{center}
+\includegraphics[width=0.92\textwidth]{results/simplex_sweep.png}
+\end{center}
+
+\noindent The empirical points sit exactly on the line $\IntGap = k$
+(blue dashed).  The grey dotted line marks $\pi \approx 3.14$, the
+planar asymptote -- crossed already at $k = 4$.
+
+\paragraph{Numerical table.}
+\begin{center}\renewcommand{\arraystretch}{1.05}\small
+\begin{tabular}{rrrrrr}
+\toprule
+$k$ & $\OPT_{LP}$ & $\OPT_{IP}$ & emp.\,$\IntGap$ & cf.\,$\IntGap$ & $|$emp$-$cf$|$\\
+\midrule
+ 2 & 0.6124 & 1.2247 &  2.0000 &  2 & 0.0\\
+ 4 & 0.2795 & 1.1180 &  4.0000 &  4 & 0.0\\
+ 6 & 0.1800 & 1.0801 &  6.0000 &  6 & $9\!\times\!10^{-16}$\\
+ 8 & 0.1326 & 1.0607 &  8.0000 &  8 & 0.0\\
+10 & 0.1049 & 1.0488 & 10.0000 & 10 & $2\!\times\!10^{-15}$\\
+15 & 0.0689 & 1.0328 & 15.0000 & 15 & $2\!\times\!10^{-15}$\\
+20 & 0.0512 & 1.0247 & 20.0000 & 20 & 0.0\\
+\bottomrule
+\end{tabular}\end{center}
+
+\section{The $(d, k)$ phase plane}
+
+For every pair with $d \in \{2, \ldots, 8\}$ and
+$k \in \{2, \ldots, 10\}$ we generate the right configuration:
+regular polygon for $d = 2$, regular simplex for $d \geq k$, and a
+"best near-equidistant" configuration (gradient descent on the
+variance of pairwise distances) otherwise.
+
+\begin{center}
+\includegraphics[width=0.92\textwidth]{results/grid_heatmap.png}
+\end{center}
+
+\begin{center}
+\includegraphics[width=0.92\textwidth]{results/grid_lines.png}
+\end{center}
+
+\noindent Three regimes are visible:
+\begin{itemize}
+\item \textbf{Bottom row $d=2$:} bounded by $\pi$, saturating slowly as
+  $k$ grows.
+\item \textbf{Diagonal $d \geq k$:} integrality gap exactly $k$; the
+  region above the diagonal has the same value because the simplex
+  is dimension-agnostic above $k$.
+\item \textbf{Lower triangle $2 < d < k$:} smooth interpolation
+  between $\pi$ and~$k$.
+\end{itemize}
+
+\section{The algorithm vs.\ the LP/IP on the simplex}
+
+We run the (3+$\varepsilon$)-MSR algorithm on the regular simplex
+for $k = 2, \ldots, 15$ and compare against $\OPT_{LP}$ and $\OPT_{IP}$.
+
+\begin{center}
+\includegraphics[width=\textwidth]{results/algorithm_simplex.png}
+\end{center}
+
+\noindent The right panel is the headline: $\ALG / \OPT_{IP} = 1$
+exactly for every $k$, while $\ALG / \OPT_{LP} = \IntGap = k$ grows
+linearly.  In words: \emph{the algorithm finds the integer optimum
+exactly on this family, but its LP-based analysis is necessarily
+loose by a factor of~$k$.}
+
+This decouples two questions that the planar case kept conflated:
+
+\begin{itemize}
+\item \emph{How loose is the LP relaxation?} \;Answer: as loose as
+  $k$ on the simplex.
+\item \emph{How well does the algorithm do?} \;Answer: optimal on
+  the simplex.
+\end{itemize}
+
+The (3+$\varepsilon$)-bound on $\ALG/\OPT_{IP}$ is therefore not the
+right thing to measure on this family -- it is trivially satisfied
+because $\ALG = \OPT_{IP}$.  The interesting bound is
+$\ALG / \OPT_{LP}$, which is large because the LP is loose.
+
+\section{3D visualisation}
+
+The smallest non-trivial instance of Theorem~\ref{thm:simplex-gap} is
+$k = 3$: the regular tetrahedron in $\R^3$.
+
+\begin{center}
+\includegraphics[width=\textwidth]{results/tetrahedron_3d.png}
+\end{center}
+
+\noindent The left panel shows the LP fractional solution as
+translucent spheres (one per pair $(i, r)$ in the support of $x^*$,
+with opacity proportional to $x^*_{i,r}$).  The right panel shows the
+IP integer solution: one ball covering two adjacent vertices, two
+zero-radius singletons.  The integrality gap is $3$ exactly.
+
+\section{Higher-dimensional simplices, projected to 2D}
+
+For $d > 3$ we lose the ability to plot configurations directly.
+Instead we project the regular simplex onto its top-2 PCA components
+and overlay the IP solution there.  This is faithful for the
+\emph{positions} of points (no information loss in PCA from a
+$d$-dim simplex to a $(d{-}1)$-dim subspace), but the IP balls become
+ellipses/circles in the projection, so radii in the figure are
+approximate.
+
+\begin{center}
+\includegraphics[width=\textwidth]{results/simplex_pca_gallery.png}
+\end{center}
+
+\noindent As $k$ grows, the projection makes the simplex look more
+like a planar polygon -- but the underlying geometry is fundamentally
+$k$-dimensional, which is exactly what makes $\OPT_{IP}$ stay near
+$\sqrt{2}$ while $\OPT_{LP}$ shrinks like $1/k$.
+
+\section{What this means for the (3+$\varepsilon$)-MSR algorithm}
+
+The four results combine into a sharp picture:
+
+\begin{itemize}
+\item In $\R^2$ the LP relaxation is empirically loose by at most
+  $\pi \approx 3.14$ on regular polygons (and a similar bound on the
+  worst random instance we found).  The (3+$\varepsilon$)
+  algorithm's bound is essentially tight in this regime.
+
+\item In $\R^d$ for $d \geq k$ the LP relaxation can be loose by a
+  factor of $k$, growing without bound.  The (3+$\varepsilon$)
+  bound on $\ALG / \OPT_{IP}$ still holds, but \emph{any} LP-based
+  proof of approximation ratio better than $k$ on these instances
+  must fail.
+
+\item Surprisingly, the algorithm \emph{is} optimal on the regular
+  simplex despite the loose LP.  This means the (3+$\varepsilon$)
+  proof technique is much more powerful than the bound it
+  achieves: in absolute terms the algorithm is matching $\OPT_{IP}$,
+  but the proof can only certify that ALG $\leq (3+\varepsilon)
+  \OPT_{IP}$ because it routes through the LP.
+
+\item A natural research question: does the algorithm always achieve
+  $\OPT_{IP}$ exactly on inputs with high integrality gap?  If so,
+  the (3+$\varepsilon$) bound is loose precisely \emph{because} the
+  LP is loose, and a sharper analysis could close the gap.
+\end{itemize}
+
+\section{Reproducing}
+
+The pipeline is in the \texttt{dimension\_study/} folder:
+\begin{itemize}
+\item \texttt{geometry.py} -- regular simplex, polygon, near-equidistant
+  configurations.
+\item \texttt{experiments.py} -- LP/IP/algorithm sweeps.
+\item \texttt{viz\_2d.py} -- planar plots (sweep, heatmap, line grid).
+\item \texttt{viz\_3d.py} -- 3D tetrahedron and PCA-projected
+  high-dim views.
+\item \texttt{run\_all.py} -- top-level driver, runs every experiment
+  and saves figures.
+\item \texttt{results/} -- output directory.
+\end{itemize}
+
+Run with \verb|python -m dimension_study.run_all| from the project
+root.  The whole pipeline takes about 4 seconds on a laptop.
+
+\section*{Take-aways}
+
+\begin{itemize}
+\item The integrality gap of the MSR LP grows linearly in
+  $\min(n-1, d)$.  In ambient dimension $d \geq n-1$ it equals $n-1$.
+\item In $\R^2$ the planar geometry caps it at $\pi$.
+\item The (3+$\varepsilon$) algorithm is optimal on the regular
+  simplex for every $k$ tested (k = 2..15), but its LP-based
+  analysis cannot certify ratios better than $k$ on those inputs.
+\item The next theoretically clean step is to characterise exactly
+  when the algorithm matches $\OPT_{IP}$, and when it strictly
+  exceeds it.  Empirically (this report and the previous one), it
+  matches on symmetric configurations and exceeds on
+  $\texttt{k\_plus\_one\_clumps}$-style asymmetric ones.
+\end{itemize}
+
+\end{document}
